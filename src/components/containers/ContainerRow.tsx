@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
   SquareTerminal,
@@ -57,15 +58,37 @@ export function ContainerRow({
   const hostPorts = parseHostPorts(container.ports);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const MENU_WIDTH = 180;
+
+  useLayoutEffect(() => {
+    if (!menuOpen || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    setMenuPos({
+      top: rect.bottom + 4,
+      left: Math.max(8, rect.right - MENU_WIDTH),
+    });
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
     const onClick = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target)) return;
+      if (triggerRef.current?.contains(target)) return;
+      setMenuOpen(false);
     };
+    const close = () => setMenuOpen(false);
     document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
   }, [menuOpen]);
 
   const menuItem = (
@@ -185,24 +208,32 @@ export function ContainerRow({
           </Button>
         )}
 
-        <div ref={menuRef} className="relative">
-          <button
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((v) => !v)}
-            className={cn(
-              "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground",
-              "hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
-            )}
-            title="More actions"
-          >
-            <MoreHorizontal className="h-3.5 w-3.5" />
-          </button>
-          {menuOpen && (
+        <button
+          ref={triggerRef}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+          className={cn(
+            "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground",
+            "hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+          )}
+          title="More actions"
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
+        </button>
+        {menuOpen && menuPos &&
+          createPortal(
             <div
+              ref={menuRef}
               role="menu"
+              style={{
+                position: "fixed",
+                top: menuPos.top,
+                left: menuPos.left,
+                width: MENU_WIDTH,
+              }}
               className={cn(
-                "absolute right-0 top-7 z-30 min-w-[170px] overflow-hidden rounded-lg",
+                "z-[1000] overflow-hidden rounded-lg",
                 "border border-[var(--glass-border)] bg-[var(--popover)] backdrop-blur-xl",
                 "shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
               )}
@@ -229,9 +260,9 @@ export function ContainerRow({
                 () => action.mutate({ id: container.id, action: "remove" }),
                 { destructive: true, disabled: action.isPending }
               )}
-            </div>
+            </div>,
+            document.body
           )}
-        </div>
       </div>
     </div>
   );
