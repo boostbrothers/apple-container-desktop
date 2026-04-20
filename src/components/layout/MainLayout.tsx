@@ -16,6 +16,12 @@ import { EnvironmentPage } from "../environment/EnvironmentPage";
 export function MainLayout() {
   const [activePage, setActivePage] = useState<Page>("containers");
   const [composeFilter, setComposeFilter] = useState<ComposeFilter>(null);
+  const [deepLinkProjectId, setDeepLinkProjectId] = useState<string | null>(null);
+
+  const navigateToProject = (projectId: string) => {
+    setDeepLinkProjectId(projectId);
+    setActivePage("projects");
+  };
 
   return (
     <div className="relative z-10 flex h-screen">
@@ -27,9 +33,17 @@ export function MainLayout() {
       />
       <main className="flex-1 min-w-0 overflow-auto p-4">
         {activePage === "containers" && (
-          <ContainerList composeFilter={composeFilter} />
+          <ContainerList
+            composeFilter={composeFilter}
+            onNavigateToProject={navigateToProject}
+          />
         )}
-        {activePage === "projects" && <ProjectsPage />}
+        {activePage === "projects" && (
+          <ProjectsPage
+            initialProjectId={deepLinkProjectId}
+            onConsumeInitialProjectId={() => setDeepLinkProjectId(null)}
+          />
+        )}
         {activePage === "images" && <ImageList />}
         {activePage === "volumes" && <VolumeList />}
         {activePage === "networks" && <NetworkList />}
