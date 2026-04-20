@@ -66,7 +66,7 @@
     --card-foreground: oklch(0.145 0.02 260);
     --popover: rgba(255, 255, 255, 0.65);
     --popover-foreground: oklch(0.145 0.02 260);
-    --primary: oklch(0.45 0.15 260);
+    --primary: oklch(0.58 0.17 249); /* Apple Blue #0071e3 */
     --primary-foreground: oklch(0.985 0 0);
     --secondary: rgba(255, 255, 255, 0.35);
     --secondary-foreground: oklch(0.3 0.02 260);
@@ -77,7 +77,7 @@
     --destructive: oklch(0.577 0.245 27.325);
     --border: rgba(255, 255, 255, 0.55);
     --input: rgba(255, 255, 255, 0.45);
-    --ring: oklch(0.55 0.15 260);
+    --ring: oklch(0.58 0.17 249);
     --chart-1: oklch(0.6 0.15 260);
     --chart-2: oklch(0.55 0.12 300);
     --chart-3: oklch(0.65 0.1 150);
@@ -86,12 +86,12 @@
     --radius: 0.875rem;
     --sidebar: rgba(255, 255, 255, 0.42);
     --sidebar-foreground: oklch(0.145 0.02 260);
-    --sidebar-primary: oklch(0.45 0.15 260);
+    --sidebar-primary: oklch(0.58 0.17 249);
     --sidebar-primary-foreground: oklch(0.985 0 0);
     --sidebar-accent: rgba(255, 255, 255, 0.55);
     --sidebar-accent-foreground: oklch(0.2 0.02 260);
     --sidebar-border: rgba(255, 255, 255, 0.45);
-    --sidebar-ring: oklch(0.55 0.15 260);
+    --sidebar-ring: oklch(0.58 0.17 249);
 
     /* Glass tokens */
     --glass-bg: rgba(255, 255, 255, 0.42);
@@ -128,7 +128,7 @@
     --card-foreground: oklch(0.95 0.005 260);
     --popover: rgba(255, 255, 255, 0.1);
     --popover-foreground: oklch(0.95 0.005 260);
-    --primary: oklch(0.72 0.15 260);
+    --primary: oklch(0.72 0.15 249); /* Apple Blue bright #2997ff */
     --primary-foreground: oklch(0.12 0.02 260);
     --secondary: rgba(255, 255, 255, 0.1);
     --secondary-foreground: oklch(0.9 0.005 260);
@@ -139,7 +139,7 @@
     --destructive: oklch(0.704 0.191 22.216);
     --border: rgba(255, 255, 255, 0.14);
     --input: rgba(255, 255, 255, 0.12);
-    --ring: oklch(0.55 0.12 260);
+    --ring: oklch(0.72 0.15 249);
     --chart-1: oklch(0.7 0.15 260);
     --chart-2: oklch(0.65 0.12 300);
     --chart-3: oklch(0.7 0.1 150);
@@ -147,12 +147,12 @@
     --chart-5: oklch(0.6 0.1 200);
     --sidebar: rgba(255, 255, 255, 0.06);
     --sidebar-foreground: oklch(0.95 0.005 260);
-    --sidebar-primary: oklch(0.7 0.2 264);
+    --sidebar-primary: oklch(0.72 0.15 249);
     --sidebar-primary-foreground: oklch(0.95 0.005 260);
     --sidebar-accent: rgba(255, 255, 255, 0.12);
     --sidebar-accent-foreground: oklch(0.95 0.005 260);
     --sidebar-border: rgba(255, 255, 255, 0.12);
-    --sidebar-ring: oklch(0.55 0.12 260);
+    --sidebar-ring: oklch(0.72 0.15 249);
 
     /* Glass tokens — higher opacity for clear visibility */
     --glass-bg: rgba(255, 255, 255, 0.07);
