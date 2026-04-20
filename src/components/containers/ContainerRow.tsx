@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   SquareTerminal,
@@ -9,7 +10,7 @@ import {
   Trash2,
   Globe,
   Copy,
-  ExternalLink,
+  MoreHorizontal,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Container } from "../../types";
@@ -46,7 +47,6 @@ export function ContainerRow({
   container,
   onViewLogs,
   onInspect,
-  showServiceName,
   compact,
   domainUrl,
 }: ContainerRowProps) {
@@ -56,17 +56,55 @@ export function ContainerRow({
   const displayName = container.name;
   const hostPorts = parseHostPorts(container.ports);
 
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClick = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [menuOpen]);
+
+  const menuItem = (
+    label: string,
+    icon: React.ReactNode,
+    onClick: () => void,
+    opts?: { destructive?: boolean; disabled?: boolean }
+  ) => (
+    <button
+      role="menuitem"
+      onClick={() => {
+        setMenuOpen(false);
+        onClick();
+      }}
+      disabled={opts?.disabled}
+      className={cn(
+        "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px]",
+        "hover:bg-[var(--glass-bg-hover)] disabled:pointer-events-none disabled:opacity-50",
+        opts?.destructive ? "text-destructive" : "text-foreground"
+      )}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+
   return (
     <div
       className={cn(
-        "group/row flex items-center gap-3 px-4 py-2.5 transition-colors",
-        compact ? "hover:bg-[var(--glass-bg-hover)]" : "glass-card"
+        "group/row flex items-center gap-3 transition-colors",
+        compact
+          ? "px-4 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.04]"
+          : "glass-card px-4 py-2.5"
       )}
     >
       {/* Status dot */}
       <div
         className={cn(
-          "h-2 w-2 rounded-full shrink-0",
+          "h-2 w-2 shrink-0 rounded-full",
           isRunning
             ? "bg-[var(--status-running-text)] shadow-[var(--status-running-glow)]"
             : "bg-[var(--status-stopped-text)]"
@@ -75,140 +113,126 @@ export function ContainerRow({
 
       {/* Container info */}
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm truncate">{displayName}</span>
-          <span className="text-xs text-muted-foreground truncate">
+        <div className="flex items-baseline gap-1.5">
+          <span className="truncate text-[13px] font-semibold leading-tight">{displayName}</span>
+          <span className="truncate font-mono text-[11px] text-muted-foreground">
             {abbreviateImage(container.image)}
           </span>
         </div>
-        {hostPorts.length > 0 && (
-          <div className="flex items-center gap-1.5 mt-1">
+        {(hostPorts.length > 0 || (domainUrl && domainUrl.includes("."))) && (
+          <div className="mt-1 flex items-center gap-2 font-mono text-[10.5px] text-muted-foreground">
             {hostPorts.slice(0, 3).map((port, i) => (
-              <span
-                key={i}
-                className="text-[10px] font-mono text-muted-foreground bg-[var(--glass-bg)] border border-[var(--glass-border)] px-1.5 py-0.5 rounded-md leading-none"
-              >
+              <span key={i} className="text-primary">
                 :{port}
               </span>
             ))}
             {hostPorts.length > 3 && (
-              <span className="text-[10px] text-muted-foreground">
-                +{hostPorts.length - 3}
+              <span className="text-muted-foreground">+{hostPorts.length - 3}</span>
+            )}
+            {hostPorts.length > 0 && domainUrl && domainUrl.includes(".") && (
+              <span className="text-muted-foreground/50">→</span>
+            )}
+            {domainUrl && domainUrl.includes(".") && (
+              <span className="flex items-center gap-1">
+                <Globe className="h-2.5 w-2.5 text-primary shrink-0" />
+                <span
+                  className="cursor-pointer text-primary hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openUrl(`http://${domainUrl}`);
+                  }}
+                  title={`http://${domainUrl}`}
+                >
+                  {domainUrl}
+                </span>
+                <button
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/row:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigator.clipboard.writeText(domainUrl);
+                  }}
+                  title="Copy domain"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                </button>
               </span>
             )}
           </div>
         )}
-        {domainUrl && domainUrl.includes(".") && (
-          <div className="flex items-center gap-1 mt-1">
-            <Globe className="h-3 w-3 text-[#2997ff] shrink-0" />
-            <span
-              className="text-[10px] font-mono text-[#2997ff] truncate cursor-pointer hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                openUrl(`http://${domainUrl}`);
-              }}
-              title={`http://${domainUrl}`}
-            >
-              {domainUrl}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-4 w-4 shrink-0 opacity-0 group-hover/row:opacity-100 transition-opacity"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigator.clipboard.writeText(domainUrl);
-              }}
-              title="Copy domain"
-            >
-              <Copy className="h-2.5 w-2.5" />
-            </Button>
-          </div>
-        )}
       </div>
 
-      {/* Action buttons */}
-      <div className="flex items-center gap-0.5 shrink-0">
-        {isRunning && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => openTerminal.mutate(container.id)}
-            disabled={openTerminal.isPending}
-            title="Open terminal"
-          >
-            <SquareTerminal className="h-3.5 w-3.5" />
-          </Button>
-        )}
+      {/* Primary action (labeled) + overflow menu */}
+      <div className="flex shrink-0 items-center gap-1">
         {isRunning ? (
           <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() =>
-              action.mutate({ id: container.id, action: "stop" })
-            }
+            variant="outline"
+            size="xs"
+            onClick={() => action.mutate({ id: container.id, action: "stop" })}
             disabled={action.isPending}
-            title="Stop"
           >
-            <Square className="h-3.5 w-3.5" />
+            <Square className="h-3 w-3" />
+            Stop
           </Button>
         ) : (
           <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() =>
-              action.mutate({ id: container.id, action: "start" })
-            }
+            variant="outline"
+            size="xs"
+            onClick={() => action.mutate({ id: container.id, action: "start" })}
             disabled={action.isPending}
-            title="Start"
           >
-            <Play className="h-3.5 w-3.5" />
+            <Play className="h-3 w-3" />
+            Start
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() =>
-            action.mutate({ id: container.id, action: "restart" })
-          }
-          disabled={action.isPending}
-          title="Restart"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => onViewLogs(container.id)}
-          title="Logs"
-        >
-          <ScrollText className="h-3.5 w-3.5" />
-        </Button>
-        {onInspect && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="opacity-0 group-hover/row:opacity-100 transition-opacity"
-            onClick={() => onInspect(container.id)}
-            title="Inspect"
-          >
-            <Search className="h-3.5 w-3.5" />
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="opacity-0 group-hover/row:opacity-100 transition-opacity text-destructive hover:text-destructive"
-          onClick={() =>
-            action.mutate({ id: container.id, action: "remove" })
-          }
-          disabled={action.isPending}
-          title="Remove"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      </div>
 
+        <div ref={menuRef} className="relative">
+          <button
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+            className={cn(
+              "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground",
+              "hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]"
+            )}
+            title="More actions"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+          {menuOpen && (
+            <div
+              role="menu"
+              className={cn(
+                "absolute right-0 top-7 z-30 min-w-[170px] overflow-hidden rounded-lg",
+                "border border-[var(--glass-border)] bg-[var(--popover)] backdrop-blur-xl",
+                "shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+              )}
+            >
+              {isRunning &&
+                menuItem(
+                  "Open terminal",
+                  <SquareTerminal className="h-3.5 w-3.5" />,
+                  () => openTerminal.mutate(container.id),
+                  { disabled: openTerminal.isPending }
+                )}
+              {menuItem("View logs", <ScrollText className="h-3.5 w-3.5" />, () => onViewLogs(container.id))}
+              {onInspect && menuItem("Inspect", <Search className="h-3.5 w-3.5" />, () => onInspect(container.id))}
+              {menuItem(
+                "Restart",
+                <RotateCcw className="h-3.5 w-3.5" />,
+                () => action.mutate({ id: container.id, action: "restart" }),
+                { disabled: action.isPending }
+              )}
+              <div className="my-1 h-px bg-[var(--glass-border)]" />
+              {menuItem(
+                "Remove",
+                <Trash2 className="h-3.5 w-3.5" />,
+                () => action.mutate({ id: container.id, action: "remove" }),
+                { destructive: true, disabled: action.isPending }
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
