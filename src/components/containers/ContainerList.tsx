@@ -146,7 +146,7 @@ export function ContainerList({ onNavigateToProject }: ContainerListProps) {
                 className={cn(
                   "rounded-md px-3 py-1 text-[11.5px] font-medium transition-colors",
                   filter === f.value
-                    ? "bg-white text-foreground shadow-sm"
+                    ? "bg-[var(--glass-bg-active)] text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
