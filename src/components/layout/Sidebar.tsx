@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { Play, Square, RotateCw, ChevronRight } from "lucide-react";
+import { RotateCw, ChevronRight, Play } from "lucide-react";
 import { useSystemStatus, useSystemAction } from "../../hooks/useSystemStatus";
 import { useContainers } from "../../hooks/useContainers";
+import { useProjects } from "../../hooks/useProjects";
+import { useImages } from "../../hooks/useImages";
+import { useVolumes } from "../../hooks/useVolumes";
+import { useNetworks } from "../../hooks/useNetworks";
 
 export type Page =
   | "containers"
+  | "projects"
   | "images"
   | "volumes"
   | "networks"
@@ -27,17 +31,26 @@ interface SidebarProps {
   onComposeFilter: (filter: ComposeFilter) => void;
 }
 
-export function Sidebar({ activePage, onPageChange, composeFilter, onComposeFilter }: SidebarProps) {
+export function Sidebar({ activePage, onPageChange, onComposeFilter }: SidebarProps) {
   const { data: status } = useSystemStatus();
   const { data: containers } = useContainers();
+  const { data: projects } = useProjects();
+  const { data: images } = useImages();
+  const { data: volumes } = useVolumes();
+  const { data: networks } = useNetworks();
   const systemAction = useSystemAction();
   const isLoading = systemAction.isPending;
 
   const [settingsOpen, setSettingsOpen] = useState(activePage.startsWith("settings/"));
-
   const isSettingsPage = activePage.startsWith("settings/");
+  const isRunning = !!status?.running;
 
-  const navItem = (page: Page, label: string, indent = false) => (
+  const navItem = (
+    page: Page,
+    label: string,
+    count?: number,
+    opts?: { indent?: boolean }
+  ) => (
     <button
       key={page}
       onClick={() => {
@@ -45,67 +58,53 @@ export function Sidebar({ activePage, onPageChange, composeFilter, onComposeFilt
         if (page === "containers") onComposeFilter(null);
       }}
       className={cn(
-        "glass-nav-item rounded-lg px-3 py-2 text-left text-sm w-full",
-        indent && "pl-7 py-1.5 text-xs",
+        "glass-nav-item flex w-full items-center rounded-lg px-3 py-1.5 text-left text-sm",
+        opts?.indent && "pl-7 py-1 text-xs",
         activePage === page
           ? "text-accent-foreground font-medium"
           : "text-muted-foreground hover:text-foreground"
       )}
     >
-      {label}
+      <span>{label}</span>
+      {typeof count === "number" && (
+        <span
+          className={cn(
+            "ml-auto text-[10.5px] tabular-nums",
+            activePage === page ? "text-foreground/70" : "text-muted-foreground/75"
+          )}
+        >
+          {count}
+        </span>
+      )}
     </button>
   );
 
   return (
     <div className="glass-sidebar flex h-full w-52 flex-col p-3">
-      {/* System Status */}
-      <div className="mb-4 flex flex-col gap-2 px-2">
-        <div className="flex items-center gap-2">
-          <div
-            className={cn("h-2 w-2 rounded-full", status?.running ? "bg-[var(--status-running-text)]" : "bg-gray-400")}
-            style={status?.running ? { boxShadow: 'var(--status-running-glow)' } : undefined}
-          />
-          <span className="text-sm font-medium">Container</span>
-          <Badge variant={status?.running ? "default" : "secondary"} className={cn("ml-auto text-xs", status?.running && "bg-[var(--status-running-bg)] text-[var(--status-running-text)] border border-[var(--status-running-border)]")}>
-            {isLoading ? "..." : status?.running ? "Running" : "Stopped"}
-          </Badge>
+      {/* Brand */}
+      <div className="mb-3 flex items-center gap-2 px-1 pb-3 border-b border-[var(--glass-border)]">
+        <div
+          className="flex h-6 w-6 items-center justify-center rounded-md"
+          style={{
+            background: "linear-gradient(135deg, oklch(0.58 0.17 249) 0%, oklch(0.46 0.17 249) 100%)",
+          }}
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="2" width="5" height="5" rx="1" />
+            <rect x="9" y="2" width="5" height="5" rx="1" />
+            <rect x="2" y="9" width="5" height="5" rx="1" />
+            <rect x="9" y="9" width="5" height="5" rx="1" />
+          </svg>
         </div>
-        <div className="flex gap-1">
-          {status?.running ? (
-            <>
-              <button
-                onClick={() => systemAction.mutate("stop")}
-                disabled={isLoading}
-                className="glass-nav-item flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-              >
-                <Square className="h-3 w-3" /> Stop
-              </button>
-              <button
-                onClick={() => systemAction.mutate("restart")}
-                disabled={isLoading}
-                className="glass-nav-item flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-              >
-                <RotateCw className="h-3 w-3" /> Restart
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => systemAction.mutate("start")}
-              disabled={isLoading}
-              className="glass-nav-item flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs text-[var(--status-running-text)] hover:bg-[var(--status-running-bg)] disabled:opacity-50"
-            >
-              <Play className="h-3 w-3" /> Start
-            </button>
-          )}
-        </div>
+        <span className="text-[13px] font-semibold tracking-tight">Container</span>
       </div>
 
       <nav className="flex flex-col gap-0.5 flex-1 overflow-y-auto">
-        {navItem("containers", "Containers")}
-
-        {navItem("images", "Images")}
-        {navItem("volumes", "Volumes")}
-        {navItem("networks", "Networks")}
+        {navItem("containers", "Containers", containers?.length)}
+        {navItem("projects", "Projects", projects?.length)}
+        {navItem("images", "Images", images?.length)}
+        {navItem("volumes", "Volumes", volumes?.length)}
+        {navItem("networks", "Networks", networks?.length)}
         {navItem("environment", "Environment")}
 
         {/* Settings — expandable */}
@@ -115,7 +114,7 @@ export function Sidebar({ activePage, onPageChange, composeFilter, onComposeFilt
             if (!isSettingsPage) onPageChange("settings/resources");
           }}
           className={cn(
-            "glass-nav-item rounded-lg px-3 py-2 text-left text-sm w-full flex items-center justify-between",
+            "glass-nav-item flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-sm",
             isSettingsPage
               ? "text-accent-foreground font-medium"
               : "text-muted-foreground hover:text-foreground"
@@ -131,14 +130,53 @@ export function Sidebar({ activePage, onPageChange, composeFilter, onComposeFilt
         </button>
         {settingsOpen && (
           <div className="flex flex-col gap-0.5">
-            {navItem("settings/resources", "Resources", true)}
-            {navItem("settings/registry", "Registry", true)}
-            {navItem("settings/terminal", "Terminal", true)}
-            {navItem("settings/update", "Update", true)}
-            {navItem("settings/appearance", "Appearance", true)}
+            {navItem("settings/resources", "Resources", undefined, { indent: true })}
+            {navItem("settings/registry", "Registry", undefined, { indent: true })}
+            {navItem("settings/terminal", "Terminal", undefined, { indent: true })}
+            {navItem("settings/update", "Update", undefined, { indent: true })}
+            {navItem("settings/appearance", "Appearance", undefined, { indent: true })}
           </div>
         )}
       </nav>
+
+      {/* Daemon status pill — sidebar bottom */}
+      <div
+        className={cn(
+          "mt-3 flex items-center gap-2 rounded-xl px-2.5 py-2",
+          "border border-[var(--glass-border)] bg-[var(--glass-bg-hover)]"
+        )}
+      >
+        <div
+          className={cn(
+            "h-2 w-2 shrink-0 rounded-full",
+            isRunning ? "bg-[var(--status-running-text)]" : "bg-[var(--status-stopped-text)]"
+          )}
+          style={isRunning ? { boxShadow: "var(--status-running-glow)" } : undefined}
+        />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Daemon</div>
+          <div
+            className={cn(
+              "text-[11.5px] font-semibold",
+              isRunning ? "text-[var(--status-running-text)]" : "text-muted-foreground"
+            )}
+          >
+            {isLoading ? "..." : isRunning ? "Running" : "Stopped"}
+          </div>
+        </div>
+        <button
+          onClick={() => systemAction.mutate(isRunning ? "restart" : "start")}
+          disabled={isLoading}
+          className={cn(
+            "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+            "text-muted-foreground hover:bg-[var(--glass-bg-active)] hover:text-foreground",
+            "disabled:opacity-50"
+          )}
+          title={isRunning ? "Restart daemon" : "Start daemon"}
+        >
+          {isRunning ? <RotateCw className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+        </button>
+      </div>
     </div>
   );
 }

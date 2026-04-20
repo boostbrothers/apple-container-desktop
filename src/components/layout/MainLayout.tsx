@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Sidebar } from "./Sidebar";
 import type { Page, ComposeFilter } from "./Sidebar";
 import { ContainerList } from "../containers/ContainerList";
+import { ProjectsPage } from "../containers/ProjectsPage";
 import { ImageList } from "../images/ImageList";
 import { VolumeList } from "../volumes/VolumeList";
 import { NetworkList } from "../networks/NetworkList";
@@ -28,6 +29,7 @@ export function MainLayout() {
         {activePage === "containers" && (
           <ContainerList composeFilter={composeFilter} />
         )}
+        {activePage === "projects" && <ProjectsPage />}
         {activePage === "images" && <ImageList />}
         {activePage === "volumes" && <VolumeList />}
         {activePage === "networks" && <NetworkList />}
