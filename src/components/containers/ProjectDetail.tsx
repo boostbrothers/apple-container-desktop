@@ -206,6 +206,18 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
 
   const disabled = action.isPending || isRunning;
 
+  // Rollup: services ratio + status summary for head area.
+  const servicesRollup = (() => {
+    if (project.services.length > 0) {
+      const running = project.service_statuses.filter((s) => s.status === "running").length;
+      return { running, total: project.services.length };
+    }
+    return { running: project.status === "running" ? 1 : 0, total: 1 };
+  })();
+
+  const composePath = `${project.workspace_path}/${project.dockerfile || "Dockerfile"}`;
+  const avatarSeed = project.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase() || "PRJ";
+
   return (
     <div className="space-y-4">
       {/* Header -- sticky */}
@@ -214,9 +226,18 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
           <Button variant="ghost" size="icon" onClick={onBack} className="h-8 w-8">
             <ArrowLeft className="h-4 w-4" />
           </Button>
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] font-mono text-[10px] font-bold tracking-wide text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+            style={{ background: "linear-gradient(135deg,#0071e3 0%,#004ec2 100%)" }}
+            aria-hidden
+          >
+            {avatarSeed.slice(0, 3)}
+          </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold truncate">{project.name}</h1>
+              <h1 className="text-[18px] font-semibold leading-tight tracking-tight truncate">
+                {project.name}
+              </h1>
               <Badge variant="outline" className="text-xs shrink-0">
                 {typeLabel}
               </Badge>
@@ -228,10 +249,22 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                   Running
                 </Badge>
               )}
+              <span className="hidden shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground md:flex">
+                <span className="font-mono tabular-nums text-foreground">
+                  {servicesRollup.running}/{servicesRollup.total}
+                </span>
+                <span>{servicesRollup.total === 1 ? "container" : "services"}</span>
+                {project.profiles.length > 1 && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    <span>profile <span className="text-foreground">{project.active_profile}</span></span>
+                  </>
+                )}
+              </span>
             </div>
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-muted-foreground truncate">
-                {project.workspace_path}
+            <div className="mt-0.5 flex items-center gap-1 min-w-0">
+              <span className="truncate font-mono text-[11px] text-muted-foreground" title={composePath}>
+                {composePath}
               </span>
               <Button
                 variant="ghost"
@@ -247,7 +280,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 size="icon"
                 className="h-5 w-5 shrink-0"
                 onClick={() => revealItemInDir(project.workspace_path)}
-                title="Open in Finder"
+                title="Reveal in Finder"
               >
                 <FolderOpen className="h-3 w-3" />
               </Button>
@@ -271,13 +304,13 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => handleAction("stop")} disabled={disabled}>
                   <Square className="h-3.5 w-3.5 mr-1" />
-                  Stop
+                  Down
                 </Button>
               </>
             ) : (
               <Button size="sm" onClick={() => handleAction("up")} disabled={disabled}>
                 <Play className="h-3.5 w-3.5 mr-1" />
-                Start
+                Up all
               </Button>
             )}
           </div>
