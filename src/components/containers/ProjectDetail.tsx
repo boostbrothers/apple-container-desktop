@@ -216,7 +216,6 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
   })();
 
   const composePath = `${project.workspace_path}/${project.dockerfile || "Dockerfile"}`;
-  const avatarSeed = project.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase() || "PRJ";
 
   return (
     <div className="space-y-4">
@@ -226,13 +225,6 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
           <Button variant="ghost" size="icon" onClick={onBack} className="h-8 w-8">
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] font-mono text-[10px] font-bold tracking-wide text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-            style={{ background: "linear-gradient(135deg,#0071e3 0%,#004ec2 100%)" }}
-            aria-hidden
-          >
-            {avatarSeed.slice(0, 3)}
-          </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-[18px] font-semibold leading-tight tracking-tight truncate">
@@ -302,9 +294,15 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                   )}
                   {hasChanges ? "Save & Rebuild" : "Rebuild"}
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => handleAction("stop")} disabled={disabled}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleAction("stop")}
+                  disabled={disabled}
+                  title="Stop containers (network & volumes kept)"
+                >
                   <Square className="h-3.5 w-3.5 mr-1" />
-                  Down
+                  Stop
                 </Button>
               </>
             ) : (

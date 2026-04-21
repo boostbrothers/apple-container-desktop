@@ -137,7 +137,18 @@ export function ContainerRow({
       {/* Container info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-baseline gap-1.5">
-          <span className="truncate text-[13px] font-semibold leading-tight">{displayName}</span>
+          {onInspect ? (
+            <button
+              type="button"
+              onClick={() => onInspect(container.id)}
+              className="truncate text-left text-[13px] font-semibold leading-tight hover:text-primary"
+              title="Inspect container"
+            >
+              {displayName}
+            </button>
+          ) : (
+            <span className="truncate text-[13px] font-semibold leading-tight">{displayName}</span>
+          )}
           <span className="truncate font-mono text-[11px] text-muted-foreground">
             {abbreviateImage(container.image)}
           </span>

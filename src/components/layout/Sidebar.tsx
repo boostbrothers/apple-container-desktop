@@ -83,19 +83,6 @@ export function Sidebar({ activePage, onPageChange, onComposeFilter }: SidebarPr
     <div className="glass-sidebar flex h-full w-52 flex-col p-3">
       {/* Brand */}
       <div className="mb-3 flex items-center gap-2 px-1 pb-3 border-b border-[var(--glass-border)]">
-        <div
-          className="flex h-6 w-6 items-center justify-center rounded-md"
-          style={{
-            background: "linear-gradient(135deg, oklch(0.58 0.17 249) 0%, oklch(0.46 0.17 249) 100%)",
-          }}
-        >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="2" width="5" height="5" rx="1" />
-            <rect x="9" y="2" width="5" height="5" rx="1" />
-            <rect x="2" y="9" width="5" height="5" rx="1" />
-            <rect x="9" y="9" width="5" height="5" rx="1" />
-          </svg>
-        </div>
         <span className="text-[13px] font-semibold tracking-tight">Container</span>
       </div>
 

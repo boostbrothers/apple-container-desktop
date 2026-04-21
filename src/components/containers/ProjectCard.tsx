@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import {
   Play,
@@ -9,6 +10,9 @@ import {
   FolderOpen,
   AlertTriangle,
   Globe,
+  MoreHorizontal,
+  Settings as SettingsIcon,
+  Copy,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -19,6 +23,7 @@ import {
 } from "../../hooks/useProjects";
 import { useDnsList } from "../../hooks/useDns";
 import { useSwitchProfile } from "../../hooks/useEnvSecrets";
+import { cn } from "@/lib/utils";
 
 interface ProjectCardProps {
   project: Project;
@@ -134,6 +139,41 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
     : null;
   const validDomain = domainUrl && !domainUrl.endsWith(".");
 
+  // Overflow menu (portal-based to avoid clipping inside the card surface)
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const MENU_WIDTH = 220;
+
+  useLayoutEffect(() => {
+    if (!menuOpen || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    setMenuPos({
+      top: rect.bottom + 4,
+      left: Math.max(8, rect.right - MENU_WIDTH),
+    });
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target)) return;
+      if (triggerRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const close = () => setMenuOpen(false);
+    document.addEventListener("mousedown", onClick);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [menuOpen]);
+
   useEffect(() => {
     if (!isBusy) return;
     const unlisten = listen<string>(`docker-project-log-${project.id}`, (event) => {
@@ -158,17 +198,29 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
     );
   };
 
-  const handleRemove = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleRemove = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     remove.mutate({
       id: project.id,
       stopContainers: project.status === "running",
     });
   };
 
-  const handleReveal = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleRemoveConfirm = () => {
+    const running = project.status === "running";
+    const message = running
+      ? `Remove project "${project.name}"?\n\nContainers will be stopped and removed. Files on disk are kept.`
+      : `Remove project "${project.name}"?\n\nFiles on disk are kept. You can re-add this folder later.`;
+    if (window.confirm(message)) handleRemove();
+  };
+
+  const handleReveal = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     revealItemInDir(project.workspace_path);
+  };
+
+  const handleCopyPath = () => {
+    navigator.clipboard.writeText(project.workspace_path);
   };
 
   const handleSwitchProfile = (e: React.MouseEvent) => {
@@ -262,7 +314,14 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
         </div>
 
         {/* Hover actions — project-scope only */}
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1 transition-opacity",
+            menuOpen
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+          )}
+        >
           {isBusy ? (
             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           ) : (
@@ -275,7 +334,7 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                     className="h-7 gap-1 px-2.5 text-[11px]"
                     onClick={(e) => handleAction("rebuild", e)}
                     disabled={disabled}
-                    title="Rebuild"
+                    title="Rebuild images then restart containers"
                   >
                     <RotateCw className="h-3 w-3" />
                     Rebuild
@@ -286,10 +345,10 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                     className="h-7 gap-1 px-2.5 text-[11px]"
                     onClick={(e) => handleAction("stop", e)}
                     disabled={disabled}
-                    title="Down"
+                    title="Stop containers (network & volumes kept)"
                   >
                     <Square className="h-3 w-3" />
-                    Down
+                    Stop
                   </Button>
                 </>
               ) : project.status === "path_missing" ? (
@@ -297,7 +356,10 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                   size="sm"
                   variant="destructive"
                   className="h-7 gap-1 px-2.5 text-[11px]"
-                  onClick={handleRemove}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRemoveConfirm();
+                  }}
                   disabled={disabled}
                 >
                   <Trash2 className="h-3 w-3" />
@@ -309,21 +371,30 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                   className="h-7 gap-1 px-2.5 text-[11px]"
                   onClick={(e) => handleAction("up", e)}
                   disabled={disabled}
-                  title="Up all"
+                  title="Start all containers"
                 >
                   <Play className="h-3 w-3" />
-                  Up all
+                  {project.services.length > 0 ? "Up all" : "Up"}
                 </Button>
               )}
-              <Button
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7"
-                onClick={handleReveal}
-                title="Reveal in Finder"
+              <button
+                ref={triggerRef}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuOpen((v) => !v);
+                }}
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground",
+                  "hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]",
+                  menuOpen && "bg-black/[0.06] text-foreground dark:bg-white/[0.1]",
+                )}
+                title="More actions"
               >
-                <FolderOpen className="h-3.5 w-3.5" />
-              </Button>
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
             </>
           )}
         </div>
@@ -362,6 +433,124 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
           </span>
         ) : null}
       </div>
+
+      {/* Overflow menu — portal so the popover escapes the glass card surface */}
+      {menuOpen && menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ position: "fixed", top: menuPos.top, left: menuPos.left, width: MENU_WIDTH }}
+            className={cn(
+              "z-[1000] overflow-hidden rounded-lg py-1",
+              "border border-[var(--glass-border)] bg-[var(--popover)] backdrop-blur-xl",
+              "shadow-[0_12px_32px_rgba(0,0,0,0.12)]",
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MenuItem
+              icon={<SettingsIcon className="h-3.5 w-3.5" />}
+              label="Open settings…"
+              shortcut="⏎"
+              onClick={() => {
+                setMenuOpen(false);
+                onSelect();
+              }}
+            />
+            <MenuItem
+              icon={<FolderOpen className="h-3.5 w-3.5" />}
+              label="Reveal in Finder"
+              shortcut="⌘R"
+              onClick={() => {
+                setMenuOpen(false);
+                handleReveal();
+              }}
+            />
+            <MenuItem
+              icon={<Copy className="h-3.5 w-3.5" />}
+              label="Copy project path"
+              onClick={() => {
+                setMenuOpen(false);
+                handleCopyPath();
+              }}
+            />
+            {project.status === "running" && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  icon={<RotateCw className="h-3.5 w-3.5" />}
+                  label="Rebuild"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleAction("rebuild");
+                  }}
+                  disabled={disabled}
+                />
+                <MenuItem
+                  icon={<Square className="h-3.5 w-3.5" />}
+                  label="Stop containers"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    handleAction("stop");
+                  }}
+                  disabled={disabled}
+                />
+              </>
+            )}
+            <MenuSeparator />
+            <MenuItem
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              label="Remove project…"
+              shortcut="files kept"
+              destructive
+              onClick={() => {
+                setMenuOpen(false);
+                handleRemoveConfirm();
+              }}
+              disabled={remove.isPending}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
+}
+
+interface MenuItemProps {
+  icon: React.ReactNode;
+  label: string;
+  shortcut?: string;
+  destructive?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+function MenuItem({ icon, label, shortcut, destructive, disabled, onClick }: MenuItemProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] outline-none",
+        "hover:bg-[var(--glass-bg-hover)] disabled:pointer-events-none disabled:opacity-50",
+        destructive ? "text-destructive" : "text-foreground",
+      )}
+    >
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center opacity-80">
+        {icon}
+      </span>
+      <span className="flex-1 truncate">{label}</span>
+      {shortcut && (
+        <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">
+          {shortcut}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function MenuSeparator() {
+  return <div className="my-1 h-px bg-[var(--glass-border)]" />;
 }
