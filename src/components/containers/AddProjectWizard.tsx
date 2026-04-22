@@ -3,16 +3,18 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { FolderOpen, Check, X } from "lucide-react";
+import { Sheet } from "@/components/ui/sheet";
+import { FolderOpen, Check } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { useAddProject } from "../../hooks/useProjects";
 import type { ProjectTypeDetection } from "../../types";
 
 interface AddProjectWizardProps {
+  open: boolean;
   onClose: () => void;
 }
 
-export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
+export function AddProjectWizard({ open: sheetOpen, onClose }: AddProjectWizardProps) {
   const addProject = useAddProject();
   const [step, setStep] = useState<"select" | "configure">("select");
   const [workspacePath, setWorkspacePath] = useState("");
@@ -73,15 +75,25 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
     );
   };
 
-  return (
-    <div className="glass-panel rounded-lg p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Add Project</h3>
-        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={onClose}>
-          <X className="h-4 w-4" />
+  const footer =
+    step === "configure" && detection ? (
+      <>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
         </Button>
-      </div>
+        <Button onClick={handleAdd} disabled={addProject.isPending || !name}>
+          {addProject.isPending ? "Adding…" : "Add Project"}
+        </Button>
+      </>
+    ) : undefined;
 
+  return (
+    <Sheet
+      open={sheetOpen}
+      onOpenChange={(o) => { if (!o) onClose(); }}
+      title="Add Project"
+      footer={footer}
+    >
       {step === "select" && (
         <div className="space-y-3">
           <Button
@@ -104,7 +116,6 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
             <div className="text-sm truncate">{workspacePath}</div>
           </div>
 
-          {/* Detection results */}
           <div className="flex gap-2 flex-wrap">
             {detection.has_dockerfile ? (
               <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/20">
@@ -122,7 +133,6 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
             )}
           </div>
 
-          {/* Name */}
           <div>
             <label className="text-xs text-muted-foreground block mb-1">
               Project Name
@@ -134,7 +144,6 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
             />
           </div>
 
-          {/* Dockerfile selection (only if multiple were found) */}
           {detection.has_dockerfile && detection.dockerfiles.length > 1 && (
             <div>
               <label className="text-xs text-muted-foreground block mb-1">
@@ -155,7 +164,6 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
             </div>
           )}
 
-          {/* Dotenv info */}
           {detection.dotenv_files.length > 0 && (
             <div className="rounded-md bg-muted/30 px-3 py-2">
               <div className="text-[10px] uppercase text-muted-foreground mb-1">
@@ -176,18 +184,9 @@ export function AddProjectWizard({ onClose }: AddProjectWizardProps) {
               : "A default service will be created with an empty image source — configure it later from the service tab."}
           </p>
 
-          <div className="flex gap-2 pt-2">
-            <Button onClick={handleAdd} disabled={addProject.isPending || !name}>
-              {addProject.isPending ? "Adding..." : "Add Project"}
-            </Button>
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
       )}
-    </div>
+    </Sheet>
   );
 }

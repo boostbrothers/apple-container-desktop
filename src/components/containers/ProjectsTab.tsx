@@ -108,7 +108,7 @@ export function ProjectsTab({ onSelectProject }: ProjectsTabProps) {
         }
       />
 
-      {showWizard && <AddProjectWizard onClose={() => setShowWizard(false)} />}
+      <AddProjectWizard open={showWizard} onClose={() => setShowWizard(false)} />
 
       {isLoading && <p className="hig-callout text-muted-foreground">Loading projects…</p>}
       {error && <p className="hig-callout text-destructive">Failed to load projects.</p>}
