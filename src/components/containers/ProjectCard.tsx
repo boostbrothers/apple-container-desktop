@@ -1,5 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { createPortal } from "react-dom";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Play,
@@ -10,7 +9,6 @@ import {
   FolderOpen,
   AlertTriangle,
   Globe,
-  MoreHorizontal,
   Settings as SettingsIcon,
   Copy,
 } from "lucide-react";
@@ -24,7 +22,7 @@ import {
 import { useDnsList } from "../../hooks/useDns";
 import { useSwitchProfile } from "../../hooks/useEnvSecrets";
 import { AlertDialog } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
+import { OverflowMenu, type OverflowMenuItem } from "@/components/ui/overflow-menu";
 
 interface ProjectCardProps {
   project: Project;
@@ -141,41 +139,6 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
   const validDomain = domainUrl && !domainUrl.endsWith(".");
 
   const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
-
-  // Overflow menu (portal-based to avoid clipping inside the card surface)
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const MENU_WIDTH = 220;
-
-  useLayoutEffect(() => {
-    if (!menuOpen || !triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    setMenuPos({
-      top: rect.bottom + 4,
-      left: Math.max(8, rect.right - MENU_WIDTH),
-    });
-  }, [menuOpen]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (menuRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    };
-    const close = () => setMenuOpen(false);
-    document.addEventListener("mousedown", onClick);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [menuOpen]);
 
   useEffect(() => {
     if (!isBusy) return;
@@ -369,24 +332,56 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                   {project.services.length > 0 ? "Up all" : "Up"}
                 </Button>
               )}
-              <button
-                ref={triggerRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuOpen((v) => !v);
-                }}
-                className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground",
-                  "hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]",
-                  menuOpen && "bg-black/[0.06] text-foreground dark:bg-white/[0.1]",
-                )}
-                title="More actions"
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </button>
+              <div onClick={(e) => e.stopPropagation()}>
+                <OverflowMenu
+                  width={220}
+                  items={[
+                    {
+                      label: "Open settings…",
+                      icon: <SettingsIcon />,
+                      shortcut: "⏎",
+                      onSelect: onSelect,
+                    },
+                    {
+                      label: "Reveal in Finder",
+                      icon: <FolderOpen />,
+                      shortcut: "⌘R",
+                      onSelect: () => handleReveal(),
+                    },
+                    {
+                      label: "Copy project path",
+                      icon: <Copy />,
+                      onSelect: handleCopyPath,
+                    },
+                    ...(project.status === "running"
+                      ? ([
+                          {
+                            label: "Rebuild",
+                            icon: <RotateCw />,
+                            onSelect: () => handleAction("rebuild"),
+                            disabled,
+                            separator: true,
+                          },
+                          {
+                            label: "Stop containers",
+                            icon: <Square />,
+                            onSelect: () => handleAction("stop"),
+                            disabled,
+                          },
+                        ] as OverflowMenuItem[])
+                      : []),
+                    {
+                      label: "Remove project…",
+                      icon: <Trash2 />,
+                      shortcut: "files kept",
+                      destructive: true,
+                      separator: true,
+                      onSelect: handleRemoveConfirm,
+                      disabled: remove.isPending,
+                    },
+                  ]}
+                />
+              </div>
             </>
           )}
         </div>
@@ -426,85 +421,6 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
         ) : null}
       </div>
 
-      {/* Overflow menu — portal so the popover escapes the glass card surface */}
-      {menuOpen && menuPos &&
-        createPortal(
-          <div
-            ref={menuRef}
-            role="menu"
-            style={{ position: "fixed", top: menuPos.top, left: menuPos.left, width: MENU_WIDTH }}
-            className={cn(
-              "z-[1000] overflow-hidden rounded-lg py-1",
-              "border border-[var(--glass-border)] bg-[var(--popover)] backdrop-blur-xl",
-              "shadow-[0_12px_32px_rgba(0,0,0,0.12)]",
-            )}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <MenuItem
-              icon={<SettingsIcon className="h-3.5 w-3.5" />}
-              label="Open settings…"
-              shortcut="⏎"
-              onClick={() => {
-                setMenuOpen(false);
-                onSelect();
-              }}
-            />
-            <MenuItem
-              icon={<FolderOpen className="h-3.5 w-3.5" />}
-              label="Reveal in Finder"
-              shortcut="⌘R"
-              onClick={() => {
-                setMenuOpen(false);
-                handleReveal();
-              }}
-            />
-            <MenuItem
-              icon={<Copy className="h-3.5 w-3.5" />}
-              label="Copy project path"
-              onClick={() => {
-                setMenuOpen(false);
-                handleCopyPath();
-              }}
-            />
-            {project.status === "running" && (
-              <>
-                <MenuSeparator />
-                <MenuItem
-                  icon={<RotateCw className="h-3.5 w-3.5" />}
-                  label="Rebuild"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    handleAction("rebuild");
-                  }}
-                  disabled={disabled}
-                />
-                <MenuItem
-                  icon={<Square className="h-3.5 w-3.5" />}
-                  label="Stop containers"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    handleAction("stop");
-                  }}
-                  disabled={disabled}
-                />
-              </>
-            )}
-            <MenuSeparator />
-            <MenuItem
-              icon={<Trash2 className="h-3.5 w-3.5" />}
-              label="Remove project…"
-              shortcut="files kept"
-              destructive
-              onClick={() => {
-                setMenuOpen(false);
-                handleRemoveConfirm();
-              }}
-              disabled={remove.isPending}
-            />
-          </div>,
-          document.body,
-        )}
-
       <AlertDialog
         open={removeDialogOpen}
         onOpenChange={setRemoveDialogOpen}
@@ -526,41 +442,3 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
   );
 }
 
-interface MenuItemProps {
-  icon: React.ReactNode;
-  label: string;
-  shortcut?: string;
-  destructive?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}
-
-function MenuItem({ icon, label, shortcut, destructive, disabled, onClick }: MenuItemProps) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] outline-none",
-        "hover:bg-[var(--glass-bg-hover)] disabled:pointer-events-none disabled:opacity-50",
-        destructive ? "text-destructive" : "text-foreground",
-      )}
-    >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center opacity-80">
-        {icon}
-      </span>
-      <span className="flex-1 truncate">{label}</span>
-      {shortcut && (
-        <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">
-          {shortcut}
-        </span>
-      )}
-    </button>
-  );
-}
-
-function MenuSeparator() {
-  return <div className="my-1 h-px bg-[var(--glass-border)]" />;
-}
