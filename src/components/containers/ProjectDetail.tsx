@@ -333,7 +333,6 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                     : "text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
                 }`}
                 onClick={() => setActiveTab(svc.id)}
-                title={svc.is_default ? "Default service" : undefined}
               >
                 <span
                   aria-hidden
@@ -350,17 +349,6 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                   }}
                 />
                 {svc.name}
-                {svc.is_default && (
-                  <span
-                    className={`rounded px-1 py-0.5 text-[9px] uppercase tracking-wide ${
-                      activeTab === svc.id
-                        ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-[var(--glass-bg)] text-muted-foreground"
-                    }`}
-                  >
-                    default
-                  </span>
-                )}
               </button>
             );
           })}
@@ -819,21 +807,14 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
     <>
       {/* Service Name */}
       <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Tag className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Service Name</h3>
-          </div>
-          {service.is_default && (
-            <Badge variant="outline" className="text-[9px] uppercase tracking-wide">
-              default
-            </Badge>
-          )}
+        <div className="flex items-center gap-2">
+          <Tag className="h-4 w-4 text-muted-foreground" />
+          <h3 className="text-sm font-semibold">Service Name</h3>
         </div>
         <Input value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-xs font-mono" />
         <p className="hig-footnote text-muted-foreground">
           {service.is_default
-            ? "This is the project's default service. It cannot be removed, but the name is yours to change."
+            ? "This is the project's primary service. It cannot be removed, but the name is yours to change."
             : "This name is used as the container name."}
         </p>
       </div>
