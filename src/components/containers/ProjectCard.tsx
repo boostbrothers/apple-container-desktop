@@ -313,15 +313,8 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
           )}
         </div>
 
-        {/* Hover actions — project-scope only */}
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1 transition-opacity",
-            menuOpen
-              ? "opacity-100"
-              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
-          )}
-        >
+        {/* Project-scope quick actions — always visible */}
+        <div className="flex shrink-0 items-center gap-1">
           {isBusy ? (
             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           ) : (
