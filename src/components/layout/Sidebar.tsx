@@ -13,7 +13,6 @@ import {
   Globe,
   Building2,
   Cog,
-  Boxes,
 } from "lucide-react";
 import { useSystemStatus, useSystemAction } from "../../hooks/useSystemStatus";
 import { useContainers } from "../../hooks/useContainers";
@@ -125,11 +124,10 @@ export function Sidebar({ activePage, onPageChange, onComposeFilter }: SidebarPr
       {/* Brand — reserves traffic light zone on top */}
       <div
         data-tauri-drag-region
-        className="flex items-center gap-2 px-3 border-b border-[var(--glass-border)]"
+        className="flex items-center px-3 border-b border-[var(--glass-border)]"
         style={{ height: "var(--toolbar-height, 52px)", paddingLeft: "calc(var(--traffic-light-zone) - 4px)" }}
       >
-        <Boxes className="h-4 w-4 text-primary" />
-        <span className="hig-headline tracking-tight">Container</span>
+        <span className="hig-headline tracking-tight truncate">Apple Container Desktop</span>
       </div>
 
       <nav className="flex flex-col flex-1 overflow-y-auto px-1.5 pt-1 pb-2">
