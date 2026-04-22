@@ -1,5 +1,18 @@
 # Design System Inspired by Apple
 
+This document unifies two authoritative sources:
+
+1. **Apple.com marketing design language** — the typographic system, color palette, and voice that present products as cinematic sculptures.
+2. **Apple Human Interface Guidelines (macOS)** — the rules that govern windows, materials, sidebars, toolbars, controls, keyboard behavior, and accessibility for native desktop apps.
+
+Apple Container Desktop is a **native macOS app**. Everyday chrome — sidebars, toolbars, windows, controls — follows HIG first. The Apple.com marketing aesthetic appears only during "brand moments": Onboarding, About, Welcome, Release Notes, and the hero slot of empty states. The two languages coexist — the principles of typography, color, and whitespace are the same; only scale and density change with context.
+
+> **Precedence rule**: when HIG and the marketing aesthetic conflict inside chrome or controls, **HIG wins**. Marketing-scale type, 980px pill CTAs, and full-bleed black/white sections are reserved for brand moments only.
+
+---
+
+# Part I. Brand Foundation — Apple.com Marketing Design
+
 ## 1. Visual Theme & Atmosphere
 
 Apple's website is a masterclass in controlled drama — vast expanses of pure black and near-white serve as cinematic backdrops for products that are photographed as if they were sculptures in a gallery. The design philosophy is reductive to its core: every pixel exists in service of the product, and the interface itself retreats until it becomes invisible. This is not minimalism as aesthetic preference; it is minimalism as reverence for the object.
@@ -17,6 +30,8 @@ The color story is starkly binary. Product sections alternate between pure black
 - Full-width section layout with centered content — the viewport IS the canvas
 - Pill-shaped CTAs (980px radius) creating soft, approachable action buttons
 - Generous whitespace between sections allowing each product moment to breathe
+
+**When to apply in Apple Container Desktop**: Onboarding, About window, Release Notes modal, hero placeholders inside empty lists. **Never in everyday chrome.**
 
 ## 2. Color Palette & Roles
 
@@ -52,6 +67,20 @@ The color story is starkly binary. Product sections alternate between pure black
 ### Shadows
 - **Card Shadow** (`rgba(0, 0, 0, 0.22) 3px 5px 30px 0px`): Soft, diffused elevation for product cards. Offset and wide blur create a natural, photographic shadow.
 
+### System Semantic Colors (macOS native mapping)
+For chrome, use system semantic tokens. Reserve the brand hex values above for "hero accents" only.
+
+| Brand name | macOS semantic (light) | macOS semantic (dark) |
+|---|---|---|
+| Apple Blue `#0071e3` | `controlAccentColor` (system blue) | `controlAccentColor` |
+| Near Black `#1d1d1f` | `labelColor` | `labelColor` |
+| Black 80% | `secondaryLabelColor` | `secondaryLabelColor` |
+| Black 48% | `tertiaryLabelColor` | `tertiaryLabelColor` |
+| Light Gray `#f5f5f7` | `windowBackgroundColor` | `windowBackgroundColor` |
+| Dark Surface 1–5 | `controlBackgroundColor` / `underPageBackgroundColor` | same (dark variant automatic) |
+
+> Hard-code custom hex only inside brand moments. Everyday text and controls expose semantic colors through CSS variables, so appearance (light/dark/auto) and the "Increase Contrast" setting propagate automatically.
+
 ## 3. Typography Rules
 
 ### Font Family
@@ -59,7 +88,7 @@ The color story is starkly binary. Product sections alternate between pure black
 - **Body**: `SF Pro Text`, with fallbacks: `SF Pro Icons, Helvetica Neue, Helvetica, Arial, sans-serif`
 - SF Pro Display is used at 20px and above; SF Pro Text is optimized for 19px and below.
 
-### Hierarchy
+### Hierarchy (Marketing / Brand)
 
 | Role | Font | Size | Weight | Line Height | Letter Spacing | Notes |
 |------|------|------|--------|-------------|----------------|-------|
@@ -82,12 +111,14 @@ The color story is starkly binary. Product sections alternate between pure black
 | Nano | SF Pro Text | 10px (0.63rem) | 400 | 1.47 | -0.08px | Legal text, smallest size |
 
 ### Principles
-- **Optical sizing as philosophy**: SF Pro automatically switches between Display and Text optical sizes. Display versions have wider letter spacing and thinner strokes optimized for large sizes; Text versions are tighter and sturdier for small sizes. This means the font literally changes its DNA based on context.
-- **Weight restraint**: The scale spans 300 (light) to 700 (bold) but most text lives at 400 (regular) and 600 (semibold). Weight 300 appears only on large decorative text. Weight 700 is rare, used only for bold card titles.
+- **Optical sizing as philosophy**: SF Pro automatically switches between Display and Text optical sizes. Display versions have wider letter spacing and thinner strokes optimized for large sizes; Text versions are tighter and sturdier for small sizes. The font literally changes its DNA based on context.
+- **Weight restraint**: The scale spans 300 (light) to 700 (bold), but most text lives at 400 (regular) and 600 (semibold). Weight 300 appears only on large decorative text. Weight 700 is rare, used only for bold card titles.
 - **Negative tracking at all sizes**: Unlike most systems that only track headlines, Apple applies subtle negative letter-spacing even at body sizes (-0.374px at 17px, -0.224px at 14px, -0.12px at 12px). This creates universally tight, efficient text.
 - **Extreme line-height range**: Headlines compress to 1.07 while body text opens to 1.47, and some button contexts stretch to 2.41. This dramatic range creates clear visual hierarchy through rhythm alone.
 
-## 4. Component Stylings
+> **macOS native body is 13px**. The 17px Body above is for marketing/hero prose. Inside lists, toolbars, and forms, use the **§19.4 macOS Dynamic Type** scale instead.
+
+## 4. Component Stylings (Marketing Modules)
 
 ### Buttons
 
@@ -138,29 +169,14 @@ The color story is starkly binary. Product sections alternate between pure black
 - Use: Play/pause, carousel arrows
 
 ### Cards & Containers
-- Background: `#f5f5f7` (light) or `#272729`-`#2a2a2d` (dark)
+- Background: `#f5f5f7` (light) or `#272729`–`#2a2a2d` (dark)
 - Border: none (borders are rare in Apple's system)
-- Radius: 5px-8px
+- Radius: 5px–8px
 - Shadow: `rgba(0, 0, 0, 0.22) 3px 5px 30px 0px` for elevated product cards
 - Content: centered, generous padding
 - Hover: no standard hover state — cards are static, links within them are interactive
 
-### Navigation
-- Background: `rgba(0, 0, 0, 0.8)` (translucent dark) with `backdrop-filter: saturate(180%) blur(20px)`
-- Height: 48px (compact)
-- Text: `#ffffff` at 12px, weight 400
-- Active: underline on hover
-- Logo: Apple logomark (SVG) centered or left-aligned, 17x48px viewport
-- Mobile: collapses to hamburger with full-screen overlay menu
-- The nav floats above content, maintaining its dark translucent glass regardless of section background
-
-### Image Treatment
-- Products on solid-color fields (black or white) — no backgrounds, no context, just the object
-- Full-bleed section images that span the entire viewport width
-- Product photography at extremely high resolution with subtle shadows
-- Lifestyle images confined to rounded-corner containers (12px+ radius)
-
-### Distinctive Components
+### Distinctive Marketing Modules
 
 **Product Hero Module**
 - Full-viewport-width section with solid background (black or `#f5f5f7`)
@@ -179,17 +195,17 @@ The color story is starkly binary. Product sections alternate between pure black
 - Each variant as a vertical card with image, name, and key specs
 - Minimal chrome — the products speak for themselves
 
-## 5. Layout Principles
+## 5. Layout Principles (Marketing)
 
 ### Spacing System
 - Base unit: 8px
 - Scale: 2px, 4px, 5px, 6px, 7px, 8px, 9px, 10px, 11px, 14px, 15px, 17px, 20px, 24px
-- Notable characteristic: the scale is dense at small sizes (2-11px) with granular 1px increments, then jumps in larger steps. This allows precise micro-adjustments for typography and icon alignment.
+- Notable characteristic: the scale is dense at small sizes (2–11px) with granular 1px increments, then jumps in larger steps. This allows precise micro-adjustments for typography and icon alignment.
 
 ### Grid & Container
 - Max content width: approximately 980px (the recurring "980px radius" in pill buttons echoes this width)
 - Hero: full-viewport-width sections with centered content block
-- Product grids: 2-3 column layouts within centered container
+- Product grids: 2–3 column layouts within centered container
 - Single-column for hero moments — one product, one message, full attention
 - No visible grid lines or gutters — spacing creates implied structure
 
@@ -206,7 +222,7 @@ The color story is starkly binary. Product sections alternate between pure black
 - Full Pill (980px): CTA links ("Learn more", "Shop"), navigation pills
 - Circle (50%): Media controls (play/pause, arrows)
 
-## 6. Depth & Elevation
+## 6. Depth & Elevation (Marketing)
 
 | Level | Treatment | Use |
 |-------|-----------|-----|
@@ -218,11 +234,6 @@ The color story is starkly binary. Product sections alternate between pure black
 
 **Shadow Philosophy**: Apple uses shadow extremely sparingly. The primary shadow (`3px 5px 30px` with 0.22 opacity) is soft, wide, and offset — mimicking a diffused studio light casting a natural shadow beneath a physical object. This reinforces the "product as physical sculpture" metaphor. Most elements have NO shadow at all; elevation comes from background color contrast (dark card on darker background, or light card on slightly different gray).
 
-### Decorative Depth
-- Navigation glass: the translucent, blurred navigation bar is the most recognizable depth element, creating a sense of floating UI above scrolling content
-- Section color transitions: depth is implied by the alternation between black and light gray sections rather than by shadows
-- Product photography shadows: the products themselves cast shadows in their photography, so the UI doesn't need to add synthetic ones
-
 ## 7. Do's and Don'ts
 
 ### Do
@@ -233,7 +244,7 @@ The color story is starkly binary. Product sections alternate between pure black
 - Use 980px pill radius for CTA links — the signature Apple link shape
 - Keep product imagery on solid-color fields with no competing visual elements
 - Use the translucent dark glass (`rgba(0,0,0,0.8)` + blur) for sticky navigation
-- Compress headline line-heights to 1.07-1.14 — Apple headlines are famously tight
+- Compress headline line-heights to 1.07–1.14 — Apple headlines are famously tight
 
 ### Don't
 - Don't introduce additional accent colors — the entire chromatic budget is spent on blue
@@ -246,68 +257,630 @@ The color story is starkly binary. Product sections alternate between pure black
 - Don't center-align body text — Apple body copy is left-aligned; only headlines center
 - Don't use rounded corners larger than 12px on rectangular elements (980px is for pills only)
 
-## 8. Responsive Behavior
+## 8. Responsive Behavior (Marketing pages)
 
 ### Breakpoints
 | Name | Width | Key Changes |
 |------|-------|-------------|
 | Small Mobile | <360px | Minimum supported, single column |
-| Mobile | 360-480px | Standard mobile layout |
-| Mobile Large | 480-640px | Wider single column, larger images |
-| Tablet Small | 640-834px | 2-column product grids begin |
-| Tablet | 834-1024px | Full tablet layout, expanded nav |
-| Desktop Small | 1024-1070px | Standard desktop layout begins |
-| Desktop | 1070-1440px | Full layout, max content width |
+| Mobile | 360–480px | Standard mobile layout |
+| Mobile Large | 480–640px | Wider single column, larger images |
+| Tablet Small | 640–834px | 2-column product grids begin |
+| Tablet | 834–1024px | Full tablet layout, expanded nav |
+| Desktop Small | 1024–1070px | Standard desktop layout begins |
+| Desktop | 1070–1440px | Full layout, max content width |
 | Large Desktop | >1440px | Centered with generous margins |
+
+> A macOS desktop app is not a fixed-width canvas — the user resizes the window. Design lists and tables for variable widths, and put draggable dividers on sidebars and inspectors (§13).
 
 ### Touch Targets
 - Primary CTAs: 8px 15px padding creating ~44px touch height
 - Navigation links: 48px height with adequate spacing
-- Media controls: 50% radius circular buttons, minimum 44x44px
+- Media controls: 50% radius circular buttons, minimum 44×44px
 - "Learn more" pills: generous padding for comfortable tapping
 
-### Collapsing Strategy
-- Hero headlines: 56px Display → 40px → 28px on mobile, maintaining tight line-height proportionally
-- Product grids: 3-column → 2-column → single column stacked
-- Navigation: full horizontal nav → compact mobile menu (hamburger)
-- Product hero modules: full-bleed maintained at all sizes, text scales down
-- Section backgrounds: maintain full-width color blocks at all breakpoints — the cinematic rhythm never breaks
-- Image sizing: products scale proportionally, never crop — the product silhouette is sacred
+> **macOS is pointer-driven**, so click targets may be smaller than the touch standard (typical 22×22pt, dense controls as small as 16×16pt). However, under Full Keyboard Access the focus ring must remain clearly visible — see §20.
 
-### Image Behavior
-- Product photography maintains aspect ratio at all breakpoints
-- Hero product images scale down but stay centered
-- Full-bleed section backgrounds persist at every size
-- Lifestyle images may crop on mobile but maintain their rounded corners
-- Lazy loading for below-fold product images
+---
 
-## 9. Agent Prompt Guide
+# Part II. macOS Human Interface Guidelines Adaptation
 
-### Quick Color Reference
-- Primary CTA: Apple Blue (`#0071e3`)
-- Page background (light): `#f5f5f7`
-- Page background (dark): `#000000`
-- Heading text (light): `#1d1d1f`
-- Heading text (dark): `#ffffff`
-- Body text: `rgba(0, 0, 0, 0.8)` on light, `#ffffff` on dark
-- Link (light bg): `#0066cc`
-- Link (dark bg): `#2997ff`
-- Focus ring: `#0071e3`
-- Card shadow: `rgba(0, 0, 0, 0.22) 3px 5px 30px 0px`
+From here on, the rules apply to everyday chrome and controls in Apple Container Desktop. Every screen except marketing blocks — sidebars, toolbars, lists, tables, forms, inspectors, dialogs — follows this part.
 
-### Example Component Prompts
-- "Create a hero section on black background. Headline at 56px SF Pro Display weight 600, line-height 1.07, letter-spacing -0.28px, color white. One-line subtitle at 21px SF Pro Display weight 400, line-height 1.19, color white. Two pill CTAs: 'Learn more' (transparent bg, white text, 1px solid white border, 980px radius) and 'Buy' (Apple Blue #0071e3 bg, white text, 8px radius, 8px 15px padding)."
-- "Design a product card: #f5f5f7 background, 8px border-radius, no border, no shadow. Product image top 60% of card on solid background. Title at 28px SF Pro Display weight 400, letter-spacing 0.196px, line-height 1.14. Description at 14px SF Pro Text weight 400, color rgba(0,0,0,0.8). 'Learn more' and 'Shop' links in #0066cc at 14px."
-- "Build the Apple navigation: sticky, 48px height, background rgba(0,0,0,0.8) with backdrop-filter: saturate(180%) blur(20px). Links at 12px SF Pro Text weight 400, white text. Apple logo left, links centered, search and bag icons right."
-- "Create an alternating section layout: first section black bg with white text and centered product image, second section #f5f5f7 bg with #1d1d1f text. Each section near full-viewport height with 56px headline and two pill CTAs below."
-- "Design a 'Learn more' link: text #0066cc on light bg or #2997ff on dark bg, 14px SF Pro Text, underline on hover. After the text, include a right-arrow chevron character (>). Wrap in a container with 980px border-radius for pill shape when used as a standalone CTA."
+## 9. macOS Platform Principles
 
-### Iteration Guide
-1. Every interactive element gets Apple Blue (`#0071e3`) — no other accent colors
-2. Section backgrounds alternate: black for immersive moments, `#f5f5f7` for informational moments
-3. Typography optical sizing: SF Pro Display at 20px+, SF Pro Text below — never mix
-4. Negative letter-spacing at all sizes: -0.28px at 56px, -0.374px at 17px, -0.224px at 14px, -0.12px at 12px
-5. The navigation glass effect (translucent dark + blur) is non-negotiable — it defines the Apple web experience
-6. Products always appear on solid color fields — never on gradients, textures, or lifestyle backgrounds in hero modules
-7. Shadow is rare and always soft: `3px 5px 30px 0.22 opacity` or nothing at all
-8. Pill CTAs use 980px radius — this creates the signature Apple rounded-rectangle-that-looks-like-a-capsule shape
+Apple's "Designing for macOS" defines the spine of the native desktop experience with these principles:
+
+- **Deference**: The UI yields to content. Decisions surface when needed and disappear by default.
+- **Clarity**: Every glyph is legible, every icon recognizable, and every element's purpose obvious. If a piece of text drops below 4.5:1 contrast, fix it immediately.
+- **Depth**: Materials (Vibrancy / Liquid Glass) and layering convey information structure. Shadows are rare and soft. Depth comes from background blur and subtle surface-color variation — not from heavy drop shadows.
+- **Consistency**: Use shared system components (traffic lights, menu bar, NSToolbar, NSTableView, NSSearchField, sheet). Don't reinvent them.
+- **Direct Manipulation**: Drag and drop, in-place rename, toolbar customization — operate directly on the object.
+- **User Control**: Respect system-level switches (appearance, reduce motion, reduce transparency). The layout rearranges rather than breaks when the window is resized.
+- **Feedback**: Live-follow logs, progress bars, status dots, notification banners. The user never has to guess what is happening.
+
+### Anatomy of a macOS App
+
+```
+┌────────────────────────────────────────────────────────────┐ ← Menu Bar (system + app menus)
+│  ◀ ● ● ● ─── Title (unified with toolbar) ─── 🔍 … ⚙       │ ← Title bar + Toolbar
+├──────────┬─────────────────────────────────────────────────┤
+│          │                                                 │
+│ Sidebar  │   Content Area                    │ Inspector   │
+│ (source  │   (list, detail, logs, …)         │ (optional,  │
+│  list)   │                                   │  toggleable)│
+│          │                                   │             │
+│          │                                   │             │
+├──────────┴─────────────────────────────────────────────────┤
+│  Status / Path bar (optional)                              │
+└────────────────────────────────────────────────────────────┘
+```
+
+Apple Container Desktop follows this layout directly: left sidebar (Containers / Images / Volumes / Networks / Environment / Settings) + top toolbar (search, create, quick actions) + central list/detail + an optional right-side Inspector (Container Inspect tabs).
+
+## 10. Windows & Chrome
+
+### 10.1 Traffic Lights (Window Controls)
+- Three circles in the top-left: **close / minimize / zoom**. **Never reposition, hide, or replace with custom images.**
+- Default offset: `x: 8pt, y: 8pt` (current macOS system value). With Tauri, set `titleBarStyle: "overlay"` + `hiddenTitle: true` and leave at least `padding-left: 78px` of clearance so content never overlaps the buttons.
+- In an inactive window the three dots dim to gray. On hover the glyphs (×, −, +) appear — the system handles this.
+- **Single-window apps still expose all three buttons.** Zoom is not "maximize" — it toggles optimal size.
+
+### 10.2 Title Bar + Toolbar Unification
+- Modern macOS apps merge the title bar and toolbar into a **unified titlebar** (`NSWindow.titleVisibility = .hidden`, `titlebarAppearsTransparent = true`).
+- Height: **52pt for the unified toolbar** (standard), 38pt in compact mode. Hide the title text and place the current selection's name either at the center of the toolbar or in the leftmost section.
+- When scrolling content passes under the toolbar, the toolbar blurs slightly via the **chrome material** (Vibrancy) — Liquid Glass provides this by default.
+
+### 10.3 Window Types
+
+| Type | Purpose | Rules |
+|---|---|---|
+| **Document Window** | Main app window — container/image lists, project editor | traffic lights + unified toolbar + content; resizable; declare a minimum size |
+| **Sheet** | Short, parent-scoped task (run options, volume creation) | slides down from the title bar; modal; moves with parent; two CTAs (Cancel + Primary) |
+| **Panel** | Floating utility (palette, inspector variant) | always above the main window; slim title bar; non-modal |
+| **Popover** | Small contextual tool (filters, sort) | anchored with a notch; closes on ESC or outside click |
+| **Dialog (Alert)** | Destructive or confirm decisions | `NSAlert` style: icon + title + body + 1–3 buttons. Order: [Cancel] [Don't Save] [Save], with the default on the far right |
+| **Full Screen** | Immersive work (log streaming) | menu bar auto-hides; ESC exits |
+
+### 10.4 Minimum Window Size
+- Recommended minimum for Apple Container Desktop: **1024×640pt** (sidebar + main + inspector all visible).
+- With the sidebar collapsed, do not shrink below **720×480pt**.
+- When the window narrows, toolbar items collapse into an "overflow" menu automatically (default `NSToolbar` behavior).
+
+### 10.5 When to Use Sheet vs Dialog
+- **Sheet**: a task that completes within the context of its parent window — saving a file, "run options" for a single container, a registry login form.
+- **Dialog (Alert)**: an app-wide or irreversible decision — "Delete this container?", "Stop the service?". Destructive buttons get a red tint.
+- Both are modal. Since modals steal focus, include only what can be read and decided within five seconds.
+
+## 11. Materials & Liquid Glass Layering
+
+Apple Container Desktop uses `tauri-plugin-liquid-glass` for native Liquid Glass on macOS 26+, with `NSVisualEffectView`-based Vibrancy as a fallback on older macOS. This is **not optional** — it is the default (CLAUDE.md rule).
+
+### 11.1 Material Types and Uses
+
+| Material | Purpose | In Apple Container Desktop |
+|---|---|---|
+| **`sidebar`** | Left navigation panel | App sidebar (`.glass-sidebar`) |
+| **`menu`** | Menu-bar menus, context menus | Overflow menu on container rows |
+| **`popover`** | Floating controls bigger than tooltips, smaller than sheets | Filter popover, sort picker |
+| **`HUD`** | Media controls, short status overlays | Log control pills (follow / pause) |
+| **`titlebar / chrome`** | Unified toolbar background | Top toolbar |
+| **`window background`** | Main window surface | Body container background |
+| **`header / footer`** | Sticky list headers, status bars | Table headers, path bar |
+| **`fullscreen UI`** | Translucent bottom bar in full-screen modals | Rarely used here |
+
+### 11.2 Layering Rules
+
+```
+z-order (back → front)        material
+────────────────────────────────────────────
+Window background             .windowBackground     ← most opaque
+Content area                  (solid or contentBackground)
+Chrome (toolbar, header)      .titlebar / .headerView
+Sidebar                       .sidebar              ← slightly translucent
+Floating (popover, sheet)     .popover / .sheet     ← more translucent
+HUD / overlay                 .hudWindow            ← most translucent
+```
+
+- **Stack at most two layers.** Glass-on-glass-on-glass destroys readability.
+- Each layer must visually separate from the one behind it. If it doesn't, bump the material one step "thicker" (`regularMaterial → thickMaterial`).
+- **Never place text directly on a Glass background** — vibrancy pulls color from behind and unbalances contrast. Use the `labelColor` semantic token, and if contrast is borderline add a solid-fill ink layer underneath the text.
+
+### 11.3 Light / Dark Mode
+- All materials adapt to system appearance automatically. Never hard-code hex.
+- Switch semantic tokens via `@media (prefers-color-scheme: dark)` or the Tauri appearance API.
+- Manual overrides live only in the app's Settings → Appearance (Light / Dark / System).
+
+### 11.4 Reduce Transparency (Accessibility)
+- When System Settings → Accessibility → Display → "Reduce transparency" is on, **every material must fall back to a solid fill**.
+- Define a solid fallback on every Glass class:
+
+```css
+.glass-sidebar {
+  background: color-mix(in oklab, var(--window-bg) 60%, transparent);
+  backdrop-filter: saturate(180%) blur(30px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-sidebar {
+    background: var(--sidebar-solid-bg);
+    backdrop-filter: none;
+  }
+}
+```
+
+### 11.5 Glass Utility Classes (App.css)
+- Use the utilities defined in `App.css` — `.glass-panel`, `.glass-card`, `.glass-sidebar`, `.glass-group`, `.glass-section`. Do not inline `rgba()` + `backdrop-filter` ad hoc.
+- Fixed dialogs and modals get clipped inside a `backdrop-filter` parent, so **always render them with `createPortal(..., document.body)`** (CLAUDE.md rule).
+
+## 12. Sidebar & Source List
+
+The heart of navigation. The left sidebar in Apple Container Desktop groups Containers / Images / Volumes / Networks / Environment / Settings.
+
+### 12.1 Spec
+
+| Property | Value |
+|---|---|
+| Width | 220pt default, 180pt min, 320pt max (user-draggable) |
+| Material | `sidebar` vibrancy / Liquid Glass |
+| Section header | SF Pro Text 11pt semibold, uppercase, letter-spacing 0.05em, `secondaryLabelColor` |
+| Section header padding | top 12pt, bottom 4pt, inline 12pt |
+| Item height | 28pt (comfortable), 24pt (compact) |
+| Item padding | inline 10pt, 8pt gap between icon and label |
+| Icon | SF Symbol 16pt (regular scale, medium weight) |
+| Label | SF Pro Text 13pt regular, `labelColor` |
+| Selected state | `controlAccentColor` background + white text, 8pt radius; full opacity when the window is key, 50% dim when inactive |
+| Hover | `rgba(0,0,0,0.06)` (light) / `rgba(255,255,255,0.06)` (dark), weaker than selection |
+| Indentation | 16pt per level; disclosure triangle sits 4pt to the left of the label |
+| Badge (count) | Right-aligned, 13pt text, pill (radius 8pt), background 15% of `tertiaryLabelColor` |
+
+### 12.2 Source List Idioms
+- **Grouping**: uppercase section titles such as "TRACKING" / "LIBRARY" / "DEVICES".
+- **Disclosure**: collapsible groups reveal a ▶︎ triangle only on hover.
+- **Drag**: reorder via drag; show a 2pt accent-colored drop indicator.
+- **Context menu**: right-click → "Rename / Duplicate / Delete" (§14).
+- **Selection**: single-select by default. Multi-select with ⌘-click / ⇧-click.
+
+### 12.3 Sidebar Collapse
+- Provide a **sidebar-toggle** button in the toolbar (SF Symbol `sidebar.leading`).
+- The sidebar auto-collapses below `960pt` window width (system default). Once the user explicitly expands it, do not auto-collapse again.
+
+## 13. Toolbar Integration
+
+### 13.1 Spec
+
+| Property | Value |
+|---|---|
+| Height | 52pt (standard), 38pt (compact, user setting) |
+| Icon size | SF Symbol 17pt (body + small scale) |
+| Item spacing | 4pt (adjacent buttons) — 12pt (between groups) |
+| Item height | 28pt (button hit area) |
+| Button corner | 7pt (continuous); hover background 6% of `controlBackgroundColor` |
+| Search field | 28pt height, 7pt corner, `NSSearchToolbarItem` equivalent (expands on click) |
+| Title / context | Current selection name in the left or center (SF Pro Display 15pt semibold) |
+
+### 13.2 Placement Rules
+- **Left**: app-level navigation (sidebar toggle, back/forward).
+- **Center**: the current context's title, or a segmented control (e.g., `List | Grid`).
+- **Right**: contextual actions (+ create, search, share). Help/settings live at the far end.
+- **Never** place destructive or rare actions ("Delete all") in the toolbar. Use the context menu or overflow.
+
+### 13.3 Toolbar Customization
+- Users open the customization sheet with `⌘`-click (native behavior).
+- The palette exposes every available item plus the three display modes (Icon Only / Text Only / Icon and Text) and a size toggle (Small / Regular).
+
+### 13.4 Search Field
+- Use an `NSSearchToolbarItem`-equivalent component with the SF Symbol `magnifyingglass`, placeholder "Search", and `⌘F` to focus.
+- During search, show an "x" clear button on the right.
+- Scope tokens sit to the left of the field, or below it as a segmented control.
+
+## 14. Menus & Context Menus
+
+### 14.1 Menu Bar (System Menus)
+The top-of-screen menu bar orders: Apple menu → App menu → standard menus (File, Edit, View, Window, Help). Recommended structure for this app:
+
+```
+  Container                    File                 Edit               View                    Containers        Window         Help
+  ─────────                    ────                 ────               ────                    ──────────        ──────         ────
+  About Apple Container        New Container…  ⌘N   Undo        ⌘Z    Show Sidebar       ⌘⌥S  Start             Minimize  ⌘M   Help
+  Check for Updates…           New Project…   ⇧⌘N   Redo      ⇧⌘Z    Hide Sidebar       ⌘⌥S  Stop              Zoom            What's New
+  Settings…               ⌘,   Open Dockerfile ⌘O                     Enter Full Screen ⌃⌘F   Restart                            Release Notes
+  ─                            Import…                    Cut        ⌘X  Show Inspector    ⌘I  ─                 Bring All to Front
+  Services                ▶    Export Logs…             Copy        ⌘C  Compact Toolbar       Delete…        ⌘⌫   ─
+  Hide Apple Container    ⌘H   ─                        Paste       ⌘V  ─                     ─                 Containers  ✓
+  Hide Others            ⌥⌘H   Close Window   ⌘W        Select All  ⌘A  Refresh            ⌘R  Inspect
+  Show All                     Quit            ⌘Q        Find…       ⌘F  Zoom In         ⌘+    Copy Command
+  ─                                                     Find Next  ⌘G                          Copy ID    ⇧⌘C
+  Quit Apple Container    ⌘Q
+```
+
+- Every feature is reachable from the menu bar. Toolbar and context menus are **shortcuts**, not the sole entry point.
+- Keyboard shortcuts: respect the system standards (⌘N new, ⌘W close, ⌘Q quit, ⌘, settings). Pick custom shortcuts that don't collide.
+- Disabled items dim to 40% label color. Keep them visible and in order; never hide or reorder.
+
+### 14.2 Context Menus
+- Right-click / Control-click / two-finger tap / keyboard menu key.
+- **Only directly-relevant actions** — something like "Start / Stop / Restart / Inspect / Copy ID / Copy Command / Delete…".
+- Destructive actions go below a separator and get a red tint.
+- Avoid nesting beyond one submenu level.
+
+### 14.3 Pull-down / Pop-up Buttons
+- Use them for toolbar overflow and single-field selectors.
+- Show the current value inside the button with a `chevron.down` glyph on the right.
+
+## 15. Controls (Buttons, Segments, Switches, Steppers, Fields)
+
+HIG combines controls along two axes: **size** (Mini / Small / Regular / Large) and **style** (Bordered / Borderless / Plain / Pill).
+
+### 15.1 Button
+
+| Size | Height | Font | Padding | Radius |
+|---|---|---|---|---|
+| Mini | 20pt | 10pt | 6pt × 2pt | 5pt |
+| Small | 24pt | 11pt | 8pt × 3pt | 6pt |
+| **Regular (default)** | **28pt** | **13pt** | **12pt × 4pt** | **7pt** |
+| Large | 38pt | 15pt | 18pt × 7pt | 8pt |
+
+**Styles**
+- **Bordered (default)**: `controlBackgroundColor` + 1pt `separatorColor` border. The staple style for toolbars and forms.
+- **Default (primary)**: `controlAccentColor` background + white text. The default button in a dialog also pulses — activated by `⏎`.
+- **Destructive**: red tint (`.tint(.red)` or `systemRed`).
+- **Borderless / Plain**: acts like a text link. Secondary toolbar actions, inline card CTAs.
+- **Pill (marketing)**: 980pt radius — reserved for brand hero modules.
+
+**Keyboard**: the default button responds to `Return` / `Enter`; cancel responds to `Escape`. A pulsing blue glow on the default button is system-provided.
+
+### 15.2 Segmented Control
+- 28pt tall (Regular), 7pt corner.
+- The active segment uses `controlAccentColor` with white text; the rest use `labelColor`.
+- In toolbars, use for List/Grid switches, sort-by pickers, etc.
+
+### 15.3 Switch (on/off)
+- Same pill shape as iOS. 16pt tall, 26pt wide.
+- On: `controlAccentColor`. Off: `quaternaryLabelColor`.
+- Use **only for settings that apply immediately**. If a form needs to be submitted, use a Checkbox instead.
+
+### 15.4 Checkbox & Radio
+- Square 14pt (checkbox), circle 14pt (radio).
+- Label is on the right, 16pt gap, 13pt regular.
+- Checked state: `controlAccentColor` + white checkmark (SF Symbol `checkmark`).
+
+### 15.5 Stepper
+- Two 16pt-wide buttons (up/down or −/+) with a number field beside or between them.
+- Arrow keys `↑` / `↓` increment/decrement.
+
+### 15.6 Text Field
+
+| Property | Value |
+|---|---|
+| Height | 22pt (inline) / 28pt (form) |
+| Font | SF Pro Text 13pt |
+| Padding | inline 8pt, vertical 4pt |
+| Corner | 6pt |
+| Border | 1pt `separatorColor` (focus: 2pt `controlAccentColor`) |
+| Placeholder | `placeholderTextColor` (close to `tertiaryLabelColor`) |
+
+### 15.7 Progress & Spinner
+- **Determinate progress**: thin horizontal bar, 4pt tall, `controlAccentColor`.
+- **Indeterminate spinner**: equivalent to `NSProgressIndicator`. For short tasks use the spinner; for long ones use a progress bar.
+- Long-running operations (logs, pull, build) show %, ETA, and a Cancel button.
+
+### 15.8 Tooltip
+- Appears after 500ms hover. 11pt caption, positioned below the target, `windowBackgroundColor` background with a 1pt border and 4pt radius.
+- **Mandatory** on icon-only buttons.
+
+## 16. SF Symbols & Iconography
+
+### 16.1 Principles
+- Prefer system symbols (6,000+). Draw custom icons only when no symbol fits.
+- Symbols expose **variable weight / scale / variant (fill, slash, circle)**. Match symbol weight to surrounding text weight (Regular text → Regular symbol).
+- Render modes: `monochrome` (default), `hierarchical` (three tones of one color), `palette` (two colors), `multicolor` (system-defined).
+
+### 16.2 Sizes
+| Context | SF Symbol size |
+|---|---|
+| Toolbar icon | 17pt (body + small scale) |
+| Sidebar icon | 16pt |
+| Inline (next to body) | 13pt |
+| Empty-state illustration | 56–96pt, hierarchical or multicolor |
+
+### 16.3 Project Symbol Vocabulary
+
+| Use | SF Symbol |
+|---|---|
+| Containers | `shippingbox` |
+| Running | `play.circle.fill` (green tint) |
+| Stopped | `stop.circle` (gray) |
+| Paused | `pause.circle` (yellow tint) |
+| Images | `square.stack.3d.down.right` |
+| Volumes | `externaldrive` |
+| Networks | `network` |
+| Environment | `key` |
+| Logs | `text.alignleft` |
+| Terminal | `terminal` |
+| Settings | `gearshape` |
+| Sidebar toggle | `sidebar.leading` |
+| Inspector toggle | `sidebar.trailing` |
+| Search | `magnifyingglass` |
+| Delete | `trash` (red tint when destructive) |
+| Start / Stop | `play.fill` / `stop.fill` |
+
+## 17. Pointer & Keyboard
+
+### 17.1 Pointer States
+- **Arrow** (`default`): general content.
+- **I-beam** (`text`): editable text.
+- **Pointing Hand** (`pointer`): links and clickable icons.
+- **Resize** (`col-resize`, `row-resize`, `nwse-resize`): dividers and window corners.
+- **Open/Closed Hand** (`grab` / `grabbing`): draggable objects.
+- **Not Allowed** (`not-allowed`): drop not permitted.
+
+### 17.2 Hover Feedback
+- Buttons darken by 6% on light / lighten by 6% on dark on hover.
+- Links gain an underline on hover.
+- List/table rows gain an `rgba(0,0,0,0.04)` / `rgba(255,255,255,0.04)` background on hover.
+- **Hover transitions must be ≤ 120ms** with no delay.
+
+### 17.3 Keyboard Shortcuts (this app)
+
+| Action | Shortcut |
+|---|---|
+| New container | ⌘N |
+| New project | ⇧⌘N |
+| Open Dockerfile | ⌘O |
+| Toggle sidebar | ⌘⌥S |
+| Toggle inspector | ⌘I |
+| Enter full screen | ⌃⌘F |
+| Search | ⌘F |
+| Find next | ⌘G |
+| Refresh | ⌘R |
+| Delete selection | ⌘⌫ |
+| Inspect selection | ⌘↵ |
+| Copy ID | ⇧⌘C |
+| Copy command | ⌥⌘C |
+| Settings | ⌘, |
+| Close window | ⌘W |
+| Quit | ⌘Q |
+
+### 17.4 Full Keyboard Access (Tab navigation)
+- When `⌃F7` (or System Settings → Keyboard → "All controls") is on, Tab must iterate every control.
+- **Focus order matches visual order.** Preserve reading order in the DOM.
+- The focus ring is system-default (2pt `controlAccentColor` + 3pt halo). Custom components must reproduce the same style on `:focus-visible` manually.
+
+### 17.5 Escape / Return
+- `Escape`: close modals, sheets, popovers; clear search.
+- `Return`: activate the form's default button.
+- `Space`: toggle checkboxes; preview the selected file/cell (Quick Look-like).
+
+## 18. Layout (macOS native)
+
+### 18.1 Margins
+- **Window content insets**: 16pt top/bottom, 20pt left/right (standard). Inspector internals use 12pt.
+- **Vertical gap between sections**: 24pt default, 32pt around groups.
+- **Label + control gap**: 8pt horizontal, 6pt vertical.
+
+### 18.2 Reading Order
+- Left-to-right, top-to-bottom. DOM order must match so the VoiceOver rotor follows the same path.
+- Mirror the layout for RTL languages.
+
+### 18.3 Safe Area
+- With Tauri, treat the title-bar overlay (~28pt) as the top safe-area inset.
+- Add 22pt at the bottom if a status bar is present.
+
+### 18.4 Dynamic Type (macOS)
+macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale.
+
+| Style | Font | Size | Weight | Line Height |
+|---|---|---|---|---|
+| Large Title | SF Pro Display | 26pt | 600 | 32pt |
+| Title 1 | SF Pro Display | 22pt | 600 | 26pt |
+| Title 2 | SF Pro Display | 17pt | 600 | 22pt |
+| Title 3 | SF Pro Display | 15pt | 600 | 20pt |
+| Headline | SF Pro Text | 13pt | 600 | 16pt |
+| Body | SF Pro Text | 13pt | 400 | 16pt |
+| Callout | SF Pro Text | 12pt | 400 | 15pt |
+| Subheadline | SF Pro Text | 11pt | 400 | 14pt |
+| Footnote | SF Pro Text | 10pt | 400 | 13pt |
+| Caption 1 | SF Pro Text | 10pt | 400 | 13pt |
+| Caption 2 | SF Pro Text | 10pt | 300 | 13pt |
+
+- Apply negative letter-spacing at every size (§3 principle).
+- When the user changes System Settings → Text Size, text scales proportionally — use `NSFont.preferredFont(forTextStyle:)` or the CSS `font: -apple-system-body` variants.
+
+## 19. Accessibility
+
+### 19.1 System Setting Support
+
+| Setting | Response |
+|---|---|
+| **Reduce Transparency** | Glass → solid fallback (§11.4) |
+| **Reduce Motion** | Slide/parallax → cross-fade; animations ≤ 100ms or disabled |
+| **Increase Contrast** | 2pt borders, 7:1 text contrast, tint saturation +10% |
+| **Differentiate Without Color** | Convey state with icons/text, not color alone (running isn't just a green dot — it also shows `play.fill`) |
+| **VoiceOver** | Every image/icon button has an `aria-label`, a role, and state (`aria-expanded`, etc.) |
+| **Full Keyboard Access** | Every control is Tab-reachable with a visible focus ring |
+
+```css
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --label-color: #000; --separator: rgba(0,0,0,0.6); }
+}
+```
+
+### 19.2 Contrast
+- Normal text ≥ **4.5:1**, large text (17pt+ bold / 22pt+) ≥ **3:1**.
+- Disabled text ≥ 2.5:1 (if below that threshold, pair the state with an icon).
+- **Always audit contrast on Glass** — vibrancy may pull the ratio under 4.5:1. Fix by thickening the material (`thickMaterial`) or adding a solid ink layer behind the text.
+
+### 19.3 Target Size
+- **macOS is pointer-driven; 22×22pt is the minimum hit area.**
+- Frequent/toggle/live actions (e.g., Play/Stop pill): 28pt.
+- Icon-only toolbar buttons: visual 17pt symbol inside a 28pt+ hit area.
+
+### 19.4 Focus Indicator
+- **Never suppress keyboard focus.** Do not write `outline: none`.
+- `:focus-visible` uses `2pt solid controlAccentColor` + a 3pt halo (`box-shadow: 0 0 0 3pt rgba(0,113,227,0.25)`).
+- The ring must remain distinguishable from sidebar/list selection.
+
+### 19.5 VoiceOver
+- Icon-only buttons: `aria-label` is required.
+- Dynamic state changes (e.g., "Started successfully"): `role="status"` with `aria-live="polite"`.
+- Modals and sheets: `role="dialog"` + `aria-modal="true"` + focus trap.
+- List items: `role="option"` + `aria-selected`.
+
+## 20. System Integration
+
+### 20.1 Menu Bar Extra (Status Item)
+- A persistent icon in the top-right menu bar. Shows app state (container service running/stopped), quick actions (Start/Stop), a recent-containers list.
+- Uses the SF Symbol `shippingbox` as a template image (no color — the system renders it monochrome).
+- Even when the window is closed, the menu bar extra still exposes the primary actions.
+
+### 20.2 Dock Icon
+- Badge (number): count of running containers. Display is user-controlled.
+- Bounce: once, only on fatal errors or when an update is available.
+- Context menu (right-click the dock icon): "Start All / Stop All / New Container / Quit".
+
+### 20.3 Notifications
+- User Notifications framework (via Tauri plugin). Container start/fail/exit events, update availability.
+- **Silent by default.** Enable sound only if the user opts in.
+- Reserve urgency for the rare informational-vs-urgent split. Do not spam.
+
+### 20.4 Quick Look / Share / Services
+- Make log files, image manifests, etc. previewable via Quick Look.
+- In the share menu (`NSSharingService`), expose container ID, command, and log files.
+
+### 20.5 Handoff / Universal Clipboard / iCloud
+- Consider iCloud sync for project settings and env-var profiles (exclude secrets).
+- Command copy must work with Universal Clipboard across Apple devices (standard pasteboard).
+
+### 20.6 Automatic Updates
+- `tauri-plugin-updater` (stable + beta channels).
+- "Check for Updates…" lives under the App menu. When an update appears, show a dialog with release notes.
+
+## 21. Animation & Motion
+
+### 21.1 Principles
+- **Motion with purpose.** Motion explains space and relationship ("this sheet came out of that button") or provides feedback.
+- **Fast and restrained.** Most durations land between 150–250ms with ease-out.
+- **Respect Reduce Motion**: swap to cross-fade immediately.
+
+### 21.2 Standard Timings
+| Purpose | Duration | Easing |
+|---|---|---|
+| Hover feedback | 80–120ms | ease-out |
+| Sidebar collapse/expand | 200ms | ease-in-out |
+| Sheet slide | 300ms | `cubic-bezier(0.32, 0.72, 0, 1)` (springy ease-out) |
+| Popover scale-in | 180ms | ease-out |
+| Page transition | 220ms | ease-in-out |
+
+### 21.3 Forbidden
+- Bouncing more than once.
+- Parallax (without respecting Reduce Motion).
+- Looping decorative animations (spinners aside).
+
+---
+
+# Part III. Apple Container Desktop Conventions
+
+This section turns the rules above into concrete decisions about the app's real screens.
+
+## 22. Screen-by-Screen Mapping
+
+### 22.1 Global Chrome
+- **Title bar**: unified with toolbar, Liquid Glass (`.glass-panel`).
+- **Sidebar**: `glass-sidebar`, with sections `Workspace / Objects / System`.
+  - Workspace: Projects, Environment
+  - Objects: Containers, Images, Volumes, Networks
+  - System: Settings, Domains, Registries
+- **Toolbar**: [sidebar toggle] ···· current section title ···· [+ Create] [Search (⌘F)] [Inspector toggle].
+- **Status bar (bottom, optional)**: container service status, builder status, version.
+
+### 22.2 Containers List
+- Pick "Containers" in the sidebar.
+- Toolbar center: segmented `All | Running | Stopped`.
+- Body: table or card view. Each row: status dot + SF Symbol, name, image, ports, CPU/MEM meter, creation time, overflow "⋯" (same items as the context menu).
+- On selection, the right-side Inspector shows tabs (Overview / Logs / Env / Networks / Files / Stats).
+- Right-click menu: Start / Stop / Restart / Inspect / Copy ID / Copy Command / Delete….
+- Delete is a destructive alert (`⌘⌫` or menu).
+
+### 22.3 Container Inspect
+- Header: image thumbnail (placeholder SF Symbol) + name (inline rename, ⌘Return) + status pill.
+- Tabs, each as a form or scrollable content.
+- Secret values mask by default; an eye toggle reveals them.
+
+### 22.4 Logs
+- Monospaced font (SF Mono 12pt).
+- Levels (INFO/WARN/ERROR/DEBUG) render as a colored prefix pill **and** a leading letter — "Differentiate Without Color" compliance.
+- HUD-material pill on the top right: `Follow | Pause | Clear | Level filter | Search`.
+
+### 22.5 Onboarding / Welcome
+- **Brand aesthetic allowed** — 56px Display Hero headline, generous whitespace, two pill CTAs ("Learn more" / "Get Started").
+- Background: `#f5f5f7` (or pure Apple black for the dark theme). The window itself still sits inside the Liquid Glass system.
+
+### 22.6 Alert / Sheet
+- Destructive: "Delete this container? This action cannot be undone." → [Cancel] [Delete (red)].
+- Login: registry login sheet — title + fields + [Cancel] [Sign In].
+
+## 23. Decision Checklist (Brand vs HIG)
+
+For every new screen or component, walk this list in order:
+
+1. **Is this everyday chrome/control?** → **HIG first** (Part II).
+2. **Is this a rare "hero moment"?** (About, Welcome, empty-state hero, Release notes) → **Brand aesthetic allowed** (Part I); chrome still follows HIG.
+3. **Text size**: body forms/lists 13pt / brand hero 56·40·28·21px.
+4. **Color**: chrome uses semantic tokens (`labelColor`, `controlAccentColor`) / brand hero uses `#1d1d1f`, `#f5f5f7`, `#0071e3`.
+5. **Radius**: controls 5–8pt / pill CTA (brand) 980px. **Nothing else.**
+6. **Depth**: Glass (≤ 2 layers) or flat. Drop shadow is acceptable only for lifted cards in a single case.
+7. **Does the screen still work with Reduce Transparency / Motion / Contrast all enabled?**
+8. **Can every feature be reached with the keyboard alone?**
+9. **Does VoiceOver read anything confusingly?**
+10. **Liquid Glass stays everywhere** (CLAUDE.md hard rule).
+
+---
+
+# Part IV. Agent Prompt Guide (updated)
+
+## 24. Quick Reference
+
+### Color
+- Accent / CTA / focus: `#0071e3` (light) · `#2997ff` (link on dark).
+- Body text: `labelColor` semantic (fallback `#1d1d1f` / `#ffffff`).
+- Secondary text: `secondaryLabelColor` (fallback `rgba(0,0,0,0.8)` / `rgba(255,255,255,0.72)`).
+- Window background: `windowBackgroundColor` (fallback `#f5f5f7` / `#1d1d1f`).
+- Separator: `separatorColor` (fallback `rgba(0,0,0,0.12)` / `rgba(255,255,255,0.15)`).
+- Card shadow (brand only): `rgba(0,0,0,0.22) 3px 5px 30px 0px`.
+
+### Radius
+- Controls 5–8pt / search+filter 11pt / panel 12pt / pill (brand) 980px.
+
+### Typography Selection
+- 20pt+ → SF Pro Display / 19pt and below → SF Pro Text.
+- Native chrome: §18.4 scale. Marketing hero: §3 scale.
+
+## 25. Sample Prompts (in this project's context)
+
+- "Build the sidebar: 220pt wide, Liquid Glass (`.glass-sidebar`), section headers 11pt uppercase semibold `secondaryLabelColor`, items 28pt tall / 13pt regular, selected state `controlAccentColor` background with white text and 7pt radius, SF Symbol icons at 16pt. Provide a solid fallback for `prefers-reduced-transparency: reduce`."
+
+- "Build the unified toolbar: 52pt tall, Liquid Glass material. Left: sidebar toggle (SF Symbol `sidebar.leading`). Center: current section title in SF Pro Display 15pt semibold. Right: [+ Create] [28pt search field, 7pt corner] [Inspector toggle]. Icon buttons use a 28pt hit area with a 17pt symbol. Tooltips everywhere."
+
+- "Build the container-delete confirm alert as an `NSAlert` equivalent: icon left, title 'Delete this container?' 13pt semibold, body 'This action cannot be undone.' 13pt regular, buttons [Cancel (default Esc)] [Delete (red destructive, default Return)]. Sheet slides from the parent's title bar in 300ms with a springy ease-out; falls back to cross-fade under Reduce Motion."
+
+- "Build an onboarding hero: 56px SF Pro Display weight 600 line-height 1.07 headline + 21px subtitle + [Learn More (outline pill)] [Get Started (Apple Blue filled pill)]. Background `#f5f5f7` (dark theme → pure black). The chrome keeps its existing Liquid Glass."
+
+- "Context menu for a container row: menu material, items Start / Stop / Restart / ──── / Inspect / Copy ID / Copy Command / ──── / Delete… (red destructive). Keyboard shortcuts right-aligned. Disabled items at 40% dim."
+
+## 26. Iteration Rules (updated)
+
+1. Every interactive element uses `controlAccentColor` (`#0071e3`). No other accent colors.
+2. Chrome uses the HIG scale (§18.4); hero moments use the brand scale (§3). Don't mix them.
+3. Apply negative letter-spacing everywhere. SF Pro is engineered tight.
+4. Keep shadows rare and soft. The default way to signal depth is "Glass + color contrast."
+5. Liquid Glass stays on **all the time**. The Reduce Transparency fallback is mandatory.
+6. Don't encroach on the traffic-light zone (the top-left 78pt strip).
+7. Every feature must be reachable via the menu bar (§14.1) + its keyboard shortcut (§17.3) + toolbar/context — **at least two of those three**.
+8. QA at least once with Reduce Motion + Increase Contrast + Differentiate Without Color all enabled.
+9. Modals / sheets / popovers render through `createPortal(..., document.body)` — never get clipped by a `backdrop-filter` parent.
+10. Destructive actions always confirm and tint red. **Never the primary toolbar slot.**
