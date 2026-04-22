@@ -15,36 +15,6 @@ import { AppearanceSettings } from "../settings/AppearanceSettings";
 import { TerminalSettings } from "../settings/TerminalSettings";
 import { EnvironmentPage } from "../environment/EnvironmentPage";
 
-const PAGE_TITLES: Record<Page, string> = {
-  projects: "Projects",
-  environment: "Environment",
-  containers: "Containers",
-  images: "Images",
-  volumes: "Volumes",
-  networks: "Networks",
-  domains: "Domains",
-  registries: "Registries",
-  "settings/resources": "Resources",
-  "settings/terminal": "Terminal",
-  "settings/update": "Update",
-  "settings/appearance": "Appearance",
-};
-
-const PAGE_SECTIONS: Record<Page, string> = {
-  projects: "Workspace",
-  environment: "Workspace",
-  containers: "Objects",
-  images: "Objects",
-  volumes: "Objects",
-  networks: "Objects",
-  domains: "System",
-  registries: "System",
-  "settings/resources": "Settings",
-  "settings/terminal": "Settings",
-  "settings/update": "Settings",
-  "settings/appearance": "Settings",
-};
-
 export function MainLayout() {
   const [activePage, setActivePage] = useState<Page>("containers");
   const [composeFilter, setComposeFilter] = useState<ComposeFilter>(null);
@@ -64,10 +34,7 @@ export function MainLayout() {
         onComposeFilter={setComposeFilter}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <AppToolbar
-          title={PAGE_TITLES[activePage]}
-          subtitle={PAGE_SECTIONS[activePage]}
-        />
+        <AppToolbar />
         <main className="flex-1 min-w-0 overflow-auto">
           <div className="mx-auto w-full max-w-screen-xl px-6 py-5">
             {activePage === "containers" && (
