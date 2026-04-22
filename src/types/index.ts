@@ -198,15 +198,17 @@ export interface VolumeMount {
 export interface Service {
   id: string;
   name: string;
+  is_default: boolean;
   image: string | null;
   dockerfile: string | null;
   ports: string[];
   volumes: VolumeMount[] | null;
-  watch_mode: boolean | null;
+  working_dir: string | null;
   startup_command: string | null;
   remote_debug: boolean | null;
   debug_port: number | null;
   env_vars: EnvVarEntry[];
+  env_binding: ProjectEnvBinding;
   network: string | null;
   restart: string | null;
   depends_on: string[];
@@ -246,7 +248,7 @@ export interface Project {
   network: string | null;
   init_commands: string[];
   volumes: VolumeMount[];
-  watch_mode: boolean;
+  working_dir: string | null;
   cpus: string | null;
   memory: string | null;
   services: Service[];

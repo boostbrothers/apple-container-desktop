@@ -56,22 +56,45 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
   const nextId = useRef(0);
 
   useEffect(() => {
-    api.streamContainerLogs(containerId);
-    const unlisten = listen<string>(`container-log-${containerId}`, (event) => {
-      const text = event.payload;
-      const plainText = Anser.ansiToText(text);
-      const parsed = parseLogLine(plainText);
-      const entry: LogEntry = {
-        id: nextId.current++,
-        text,
-        plainText,
-        timestamp: parsed.timestamp,
-        level: parsed.level,
-        message: parsed.message,
-      };
-      setLogs((prev) => pushBounded(prev, entry, MAX_LINES));
-    });
-    return () => { unlisten.then((fn) => fn()); };
+    let disposed = false;
+    let unlistenFn: (() => void) | undefined;
+
+    (async () => {
+      await api.stopContainerLogs(containerId).catch(() => {});
+      if (disposed) return;
+
+      const fn = await listen<string>(`container-log-${containerId}`, (event) => {
+        const text = event.payload;
+        const plainText = Anser.ansiToText(text);
+        const parsed = parseLogLine(plainText);
+        const entry: LogEntry = {
+          id: nextId.current++,
+          text,
+          plainText,
+          timestamp: parsed.timestamp,
+          level: parsed.level,
+          message: parsed.message,
+        };
+        setLogs((prev) => pushBounded(prev, entry, MAX_LINES));
+      });
+      if (disposed) {
+        fn();
+        return;
+      }
+      unlistenFn = fn;
+
+      try {
+        await api.streamContainerLogs(containerId);
+      } catch {
+        // ignore; cleanup will still run
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlistenFn?.();
+      api.stopContainerLogs(containerId).catch(() => {});
+    };
   }, [containerId]);
 
   const visibleLogs = useMemo(() => {
