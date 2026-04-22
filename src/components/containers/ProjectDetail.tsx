@@ -27,11 +27,12 @@ import {
   Globe,
   ExternalLink,
   Cpu,
+  Tag,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import type { Project, VolumeMount, Service, ProjectNetwork, NamedVolume } from "../../types";
+import type { Project, VolumeMount, Service, ProjectNetwork, NamedVolume, ProjectEnvBinding } from "../../types";
 import {
   useUpdateProject,
   useProjectAction,
@@ -46,7 +47,7 @@ import { useNetworks, useCreateNetwork } from "../../hooks/useNetworks";
 import { useVolumes } from "../../hooks/useVolumes";
 import { useDnsList } from "../../hooks/useDns";
 import { EnvironmentTab } from "../env/EnvironmentTab";
-import { ProjectEnvSelector } from "../environment/ProjectEnvSelector";
+import { EnvBindingSelector } from "../environment/EnvBindingSelector";
 import { CpuSlider, MemorySlider } from "@/components/ui/resource-slider";
 import { useHostInfo } from "@/hooks/useResourceSettings";
 
@@ -62,67 +63,46 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
   const { data: networkList = [] } = useNetworks();
   const { data: volumeList = [] } = useVolumes();
   const { data: dnsList } = useDnsList();
-  const { data: hostInfo } = useHostInfo();
   const createNetwork = useCreateNetwork();
   const addServiceMut = useAddService();
   const updateServiceMut = useUpdateService();
   const removeServiceMut = useRemoveService();
   const importComposeMut = useImportCompose();
   const exportComposeMut = useExportCompose();
-  const [activeTab, setActiveTab] = useState<string>("default");
+  // Default to the first service (typically "default"). Services are the
+  // primary unit of configuration; there's no longer a separate project-level
+  // tab with inheritable defaults.
+  const defaultServiceId = project.services[0]?.id || "";
+  const [activeTab, setActiveTab] = useState<string>(defaultServiceId);
 
   const [dotenvPath, setDotenvPath] = useState(project.dotenv_path || "");
   const [envCommand, setEnvCommand] = useState(project.env_command || "");
-  const [remoteDebug, setRemoteDebug] = useState(project.remote_debug);
-  const [debugPort, setDebugPort] = useState(project.debug_port);
-  const [ports, setPorts] = useState<string[]>(project.ports.length > 0 ? project.ports : [""]);
-  const [startupCommand, setStartupCommand] = useState(project.startup_command || "");
   const [dnsDomain, setDnsDomain] = useState(project.dns_domain || "");
   const [dnsHostname, setDnsHostname] = useState(project.dns_hostname || "");
   const [hasChanges, setHasChanges] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [isRunning, setIsRunning] = useState(false);
 
-  // New fields
-  const [imageSource, setImageSource] = useState<"dockerfile" | "image">(
-    project.image ? "image" : "dockerfile"
-  );
-  const [imageName, setImageName] = useState(project.image || "");
-  const [dockerfile, setDockerfile] = useState(project.dockerfile || "Dockerfile");
-  const [selectedNetwork, setSelectedNetwork] = useState(project.network || "");
+  // Project-wide shared resources (not inherited — explicit shared state).
   const [initCommands, setInitCommands] = useState<string[]>(
     project.init_commands.length > 0 ? project.init_commands : [""]
   );
-  const [watchMode, setWatchMode] = useState(project.watch_mode);
-  const [cpus, setCpus] = useState(project.cpus || "");
-  const [memory, setMemory] = useState(project.memory || "");
-  const [volumeMounts, setVolumeMounts] = useState<VolumeMount[]>(project.volumes);
   const [projectNetworks, setProjectNetworks] = useState<ProjectNetwork[]>(project.project_networks || []);
   const [namedVolumes, setNamedVolumes] = useState<NamedVolume[]>(project.named_volumes || []);
 
-  // Track changes
+  // Track changes to project-wide settings only. Per-service settings are
+  // saved through their own ServiceTabContent.
   useEffect(() => {
     const changed =
       dotenvPath !== (project.dotenv_path || "") ||
       envCommand !== (project.env_command || "") ||
-      remoteDebug !== project.remote_debug ||
-      debugPort !== project.debug_port ||
-      JSON.stringify(ports.filter(Boolean)) !== JSON.stringify(project.ports) ||
-      startupCommand !== (project.startup_command || "") ||
       dnsDomain !== (project.dns_domain || "") ||
       dnsHostname !== (project.dns_hostname || "") ||
-      (imageSource === "image" ? imageName : "") !== (project.image || "") ||
-      (imageSource === "dockerfile" ? dockerfile : "") !== (project.dockerfile || "Dockerfile") ||
-      selectedNetwork !== (project.network || "") ||
       JSON.stringify(initCommands.filter(Boolean)) !== JSON.stringify(project.init_commands) ||
-      watchMode !== project.watch_mode ||
-      cpus !== (project.cpus || "") ||
-      memory !== (project.memory || "") ||
-      JSON.stringify(volumeMounts) !== JSON.stringify(project.volumes) ||
       JSON.stringify(projectNetworks) !== JSON.stringify(project.project_networks || []) ||
       JSON.stringify(namedVolumes) !== JSON.stringify(project.named_volumes || []);
     setHasChanges(changed);
-  }, [dotenvPath, envCommand, remoteDebug, debugPort, ports, startupCommand, dnsDomain, dnsHostname, imageSource, imageName, dockerfile, selectedNetwork, initCommands, watchMode, cpus, memory, volumeMounts, projectNetworks, namedVolumes, project]);
+  }, [dotenvPath, envCommand, dnsDomain, dnsHostname, initCommands, projectNetworks, namedVolumes, project]);
 
   // Listen for logs
   useEffect(() => {
@@ -141,10 +121,12 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
     };
   }, [project.id]);
 
-  // Guard against deleted service tabs
+  // Redirect to the first service if the active one was removed, or if
+  // the stale "default" sentinel is still stored from an older build.
   useEffect(() => {
-    if (activeTab !== "default" && !project.services.find((s) => s.id === activeTab)) {
-      setActiveTab("default");
+    const exists = project.services.some((s) => s.id === activeTab);
+    if (!exists && project.services.length > 0) {
+      setActiveTab(project.services[0].id);
     }
   }, [project.services, activeTab]);
 
@@ -156,24 +138,26 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
     env_vars: project.env_vars,
     dotenv_path: dotenvPath || null,
     env_command: envCommand || null,
-    remote_debug: remoteDebug,
-    debug_port: debugPort,
-    dockerfile: imageSource === "dockerfile" ? dockerfile || null : project.dockerfile,
-    ports: ports.filter(Boolean),
-    startup_command: startupCommand || null,
+    // Inheritable runtime settings are configured per-service now. Preserve
+    // whatever is on the project record for storage compatibility.
+    remote_debug: project.remote_debug,
+    debug_port: project.debug_port,
+    dockerfile: project.dockerfile,
+    ports: project.ports,
+    startup_command: project.startup_command,
     active_profile: project.active_profile,
     profiles: project.profiles,
     infisical_config: project.infisical_config,
     env_binding: project.env_binding,
     dns_domain: dnsDomain || null,
     dns_hostname: dnsHostname || null,
-    image: imageSource === "image" ? imageName || null : null,
-    network: selectedNetwork || null,
+    image: project.image,
+    network: project.network,
     init_commands: initCommands.filter(Boolean),
-    volumes: volumeMounts.filter((v) => v.source.trim() && v.target.trim()),
-    watch_mode: watchMode,
-    cpus: cpus || null,
-    memory: memory || null,
+    volumes: project.volumes,
+    working_dir: project.working_dir,
+    cpus: project.cpus,
+    memory: project.memory,
     services: project.services,
     project_networks: projectNetworks.filter((n) => n.name.trim()),
     named_volumes: namedVolumes.filter((v) => v.name.trim()),
@@ -284,19 +268,9 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
         </div>
       </div>
 
-      {/* Tab bar */}
+      {/* Service tab bar */}
       {project.services.length > 0 && (
         <div className="sticky top-[52px] z-10 -mx-4 px-4 py-1.5 glass-panel border-b border-[var(--glass-border)] flex items-center gap-1 overflow-x-auto">
-          <button
-            className={`shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-              activeTab === "default"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
-            }`}
-            onClick={() => setActiveTab("default")}
-          >
-            Default
-          </button>
           {project.services.map((svc) => {
             const svcStatus = project.service_statuses?.find((s) => s.service_id === svc.id);
             const statusColor =
@@ -314,9 +288,21 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
                 }`}
                 onClick={() => setActiveTab(svc.id)}
+                title={svc.is_default ? "Default service" : undefined}
               >
                 <div className={`h-1.5 w-1.5 rounded-full ${statusColor}`} />
                 {svc.name}
+                {svc.is_default && (
+                  <span
+                    className={`text-[9px] uppercase tracking-wide rounded px-1 py-0.5 ${
+                      activeTab === svc.id
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-muted/50 text-muted-foreground"
+                    }`}
+                  >
+                    default
+                  </span>
+                )}
               </button>
             );
           })}
@@ -329,25 +315,69 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 service: {
                   id,
                   name: `service-${project.services.length + 1}`,
+                  is_default: false,
                   image: null, dockerfile: null, ports: [], volumes: null,
-                  watch_mode: null, startup_command: null, remote_debug: null,
-                  debug_port: null, env_vars: [], network: null, restart: null,
+                  working_dir: null, startup_command: null, remote_debug: null,
+                  debug_port: null, env_vars: [],
+                  env_binding: { profile_id: null, select_all: true, selected_keys: [], excluded_keys: [] },
+                  network: null, restart: null,
                   depends_on: [], cpus: null, memory: null,
                 },
               });
               setActiveTab(id);
             }}
             disabled={addServiceMut.isPending}
+            title="Add service"
           >
             <Plus className="h-3 w-3" />
           </button>
+
+          {/* Compose import/export (right side of tab bar) */}
+          <div className="ml-auto flex items-center gap-1 shrink-0">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={async () => {
+                const filePath = await open({
+                  filters: [{ name: "Compose", extensions: ["yml", "yaml"] }],
+                });
+                if (filePath) {
+                  importComposeMut.mutate({ projectId: project.id, filePath: filePath as string });
+                }
+              }}
+              disabled={importComposeMut.isPending}
+              title="Import docker-compose.yml"
+            >
+              <Upload className="h-3 w-3 mr-1" /> Import
+            </Button>
+            {project.services.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={async () => {
+                  const filePath = await save({
+                    defaultPath: "docker-compose.yml",
+                    filters: [{ name: "Compose", extensions: ["yml", "yaml"] }],
+                  });
+                  if (filePath) {
+                    exportComposeMut.mutate({ projectId: project.id, filePath });
+                  }
+                }}
+                disabled={exportComposeMut.isPending}
+                title="Export to docker-compose.yml"
+              >
+                <Download className="h-3 w-3 mr-1" /> Export
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
       {/* Config sections */}
       <div className="grid gap-4 [&>*]:min-w-0">
-        {activeTab === "default" ? (
-          <>
+        {/* ─── Project-wide shared settings ────────────────────────────── */}
         {/* DNS Domain */}
         <div className="glass-panel rounded-lg p-4 space-y-3">
           <div className="flex items-center gap-2">
@@ -390,93 +420,32 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
           </div>
         </div>
 
-        {/* Image Source */}
+        {/* Project Networks (shared resources) */}
         <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <ImageIcon className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Image Source</h3>
-          </div>
-          <div className="flex gap-2">
-            <button
-              className={`flex-1 text-xs px-3 py-1.5 rounded-md border transition-colors ${
-                imageSource === "dockerfile"
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-muted/30 border-[var(--glass-border)] hover:bg-muted/50"
-              }`}
-              onClick={() => setImageSource("dockerfile")}
-            >
-              Build from Dockerfile
-            </button>
-            <button
-              className={`flex-1 text-xs px-3 py-1.5 rounded-md border transition-colors ${
-                imageSource === "image"
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-muted/30 border-[var(--glass-border)] hover:bg-muted/50"
-              }`}
-              onClick={() => setImageSource("image")}
-            >
-              Use Existing Image
-            </button>
-          </div>
-          {imageSource === "dockerfile" ? (
-            <div className="space-y-1">
-              <Input
-                placeholder="Dockerfile"
-                value={dockerfile}
-                onChange={(e) => setDockerfile(e.target.value)}
-                className="h-7 text-xs font-mono"
-              />
-              <p className="text-[10px] text-muted-foreground">
-                Dockerfile path relative to workspace
-              </p>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Network className="h-4 w-4 text-muted-foreground" />
+              <h3 className="text-sm font-semibold">Shared Networks</h3>
             </div>
-          ) : (
-            <div className="space-y-1">
-              <Input
-                placeholder="e.g. node:20-alpine, ubuntu:24.04"
-                value={imageName}
-                onChange={(e) => setImageName(e.target.value)}
-                className="h-7 text-xs font-mono"
-              />
-              <p className="text-[10px] text-muted-foreground">
-                Image name with tag (skips Dockerfile build)
-              </p>
-            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 text-xs"
+              onClick={() =>
+                setProjectNetworks([...projectNetworks, { name: "", driver: null }])
+              }
+            >
+              <Plus className="h-3 w-3 mr-1" /> Add Network
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Networks created on project start. Services can attach via their own Network setting.
+          </p>
+          {projectNetworks.length === 0 && (
+            <p className="text-[10px] text-muted-foreground">
+              No shared networks defined.
+            </p>
           )}
-        </div>
-
-        {/* Network */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Network className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Network</h3>
-          </div>
-          <div className="relative">
-            <select
-              value={selectedNetwork}
-              onChange={(e) => setSelectedNetwork(e.target.value)}
-              className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="">None (default)</option>
-              {networkList.map((net) => (
-                <option key={net.id} value={net.name}>
-                  {net.name} ({net.driver})
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 text-xs"
-            onClick={() =>
-              setProjectNetworks([...projectNetworks, { name: "", driver: null }])
-            }
-          >
-            <Plus className="h-3 w-3 mr-1" /> Add Network
-          </Button>
-
           {projectNetworks.map((net, i) => (
             <div key={i} className="flex items-center gap-2">
               <Input
@@ -560,423 +529,30 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
           ))}
         </div>
 
-        {/* Volumes */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Volumes</h3>
-          </div>
-
-          {/* Watch Mode Toggle */}
-          <label className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Eye className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <span className="text-sm">Watch Mode</span>
-                <p className="text-[11px] text-muted-foreground">
-                  Mount workspace to /app for live file sync
-                </p>
-              </div>
-            </div>
-            <button
-              className={`relative h-5 w-9 rounded-full transition-colors ${
-                watchMode ? "bg-primary" : "bg-muted"
-              }`}
-              onClick={() => setWatchMode(!watchMode)}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-                  watchMode ? "translate-x-4" : ""
-                }`}
-              />
-            </button>
-          </label>
-
-          <div className="border-t border-[var(--glass-border)]" />
-
-          {/* Additional Volume Mounts */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm">Additional Mounts</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs"
-                onClick={() =>
-                  setVolumeMounts([
-                    ...volumeMounts,
-                    { mount_type: "bind", source: "", target: "", readonly: false },
-                  ])
-                }
-              >
-                <Plus className="h-3 w-3 mr-1" /> Add
-              </Button>
-            </div>
-            {volumeMounts.length === 0 && (
-              <p className="text-[10px] text-muted-foreground">
-                No additional mounts configured.
-              </p>
-            )}
-            {volumeMounts.map((vol, i) => (
-              <div key={i} className="space-y-1.5 rounded-md bg-muted/10 p-2">
-                <div className="flex items-center gap-2">
-                  <select
-                    value={vol.mount_type}
-                    onChange={(e) => {
-                      const next = [...volumeMounts];
-                      next[i] = { ...vol, mount_type: e.target.value as "bind" | "volume", source: "" };
-                      setVolumeMounts(next);
-                    }}
-                    className="h-7 text-xs bg-transparent border border-[var(--glass-border)] rounded-md px-2 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="bind">Bind Mount</option>
-                    <option value="volume">Named Volume</option>
-                  </select>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 shrink-0 ml-auto"
-                    onClick={() => setVolumeMounts(volumeMounts.filter((_, j) => j !== i))}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  {vol.mount_type === "bind" ? (
-                    <div className="flex-1 flex items-center gap-1">
-                      <FolderOpen className="h-3 w-3 text-muted-foreground shrink-0" />
-                      <Input
-                        placeholder="Host path (e.g. /data/db)"
-                        value={vol.source}
-                        onChange={(e) => {
-                          const next = [...volumeMounts];
-                          next[i] = { ...vol, source: e.target.value };
-                          setVolumeMounts(next);
-                        }}
-                        className="h-7 text-xs font-mono flex-1"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex-1 relative">
-                      <select
-                        value={vol.source}
-                        onChange={(e) => {
-                          const next = [...volumeMounts];
-                          next[i] = { ...vol, source: e.target.value };
-                          setVolumeMounts(next);
-                        }}
-                        className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
-                      >
-                        <option value="">Select volume...</option>
-                        {volumeList.map((v) => (
-                          <option key={v.name} value={v.name}>
-                            {v.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-                    </div>
-                  )}
-                  <span className="text-[10px] text-muted-foreground shrink-0">→</span>
-                  <Input
-                    placeholder="Container path (e.g. /data)"
-                    value={vol.target}
-                    onChange={(e) => {
-                      const next = [...volumeMounts];
-                      next[i] = { ...vol, target: e.target.value };
-                      setVolumeMounts(next);
-                    }}
-                    className="h-7 text-xs font-mono flex-1"
-                  />
-                </div>
-                <label className="flex items-center gap-1.5 pl-1">
-                  <input
-                    type="checkbox"
-                    checked={vol.readonly}
-                    onChange={(e) => {
-                      const next = [...volumeMounts];
-                      next[i] = { ...vol, readonly: e.target.checked };
-                      setVolumeMounts(next);
-                    }}
-                    className="h-3 w-3 rounded border-[var(--glass-border)]"
-                  />
-                  <span className="text-[10px] text-muted-foreground">Read-only</span>
-                </label>
-              </div>
-            ))}
-          </div>
-
-          {/* Named Volumes */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm">Named Volumes</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs"
-                onClick={() =>
-                  setNamedVolumes([...namedVolumes, { name: "", driver: null }])
-                }
-              >
-                <Plus className="h-3 w-3 mr-1" /> Add
-              </Button>
-            </div>
-            {namedVolumes.map((vol, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <Input
-                  placeholder="Volume name"
-                  value={vol.name}
-                  onChange={(e) => {
-                    const next = [...namedVolumes];
-                    next[i] = { ...vol, name: e.target.value };
-                    setNamedVolumes(next);
-                  }}
-                  className="h-7 text-xs font-mono flex-1"
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  onClick={() => setNamedVolumes(namedVolumes.filter((_, j) => j !== i))}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Services (multi-container) */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Services</h3>
-              {project.services.length > 0 && (
-                <Badge variant="outline" className="text-[10px]">
-                  {project.services.length}
-                </Badge>
-              )}
-            </div>
-            <div className="flex gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs"
-                onClick={async () => {
-                  const filePath = await open({
-                    filters: [{ name: "Compose", extensions: ["yml", "yaml"] }],
-                  });
-                  if (filePath) {
-                    importComposeMut.mutate({ projectId: project.id, filePath: filePath as string });
-                  }
-                }}
-                disabled={importComposeMut.isPending}
-              >
-                <Upload className="h-3 w-3 mr-1" /> Import
-              </Button>
-              {project.services.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 text-xs"
-                  onClick={async () => {
-                    const filePath = await save({
-                      defaultPath: "docker-compose.yml",
-                      filters: [{ name: "Compose", extensions: ["yml", "yaml"] }],
-                    });
-                    if (filePath) {
-                      exportComposeMut.mutate({ projectId: project.id, filePath });
-                    }
-                  }}
-                  disabled={exportComposeMut.isPending}
-                >
-                  <Download className="h-3 w-3 mr-1" /> Export
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs"
-                onClick={() => {
-                  const id = crypto.randomUUID();
-                  addServiceMut.mutate({
-                    projectId: project.id,
-                    service: {
-                      id,
-                      name: `service-${project.services.length + 1}`,
-                      image: null,
-                      dockerfile: null,
-                      ports: [],
-                      volumes: null,
-                      watch_mode: null,
-                      startup_command: null,
-                      remote_debug: null,
-                      debug_port: null,
-                      env_vars: [],
-                      network: null,
-                      restart: null,
-                      depends_on: [],
-                      cpus: null,
-                      memory: null,
-                    },
-                  });
-                  setActiveTab(id);
-                }}
-                disabled={addServiceMut.isPending}
-              >
-                <Plus className="h-3 w-3 mr-1" /> Add
-              </Button>
-            </div>
-          </div>
-
-          {project.services.length === 0 ? (
-            <p className="text-[10px] text-muted-foreground">
-              No services defined. Add services for multi-container mode, or import from a Compose file.
-              {project.services.length === 0 && " Using single-container mode with project defaults."}
-            </p>
-          ) : (
-            <p className="text-[10px] text-muted-foreground">
-              Multi-service mode active ({project.services.length} service{project.services.length !== 1 ? "s" : ""}). Use the tabs above to configure each service. Project-level settings act as defaults.
-            </p>
-          )}
-        </div>
-
-        {/* Execution Options */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Execution Options</h3>
-
-          <label className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Bug className="h-4 w-4 text-muted-foreground" />
-              <div>
-                <span className="text-sm">Remote Debug</span>
-                <p className="text-[11px] text-muted-foreground">
-                  Expose debug port for remote debugging
-                </p>
-              </div>
-            </div>
-            <button
-              className={`relative h-5 w-9 rounded-full transition-colors ${
-                remoteDebug ? "bg-primary" : "bg-muted"
-              }`}
-              onClick={() => setRemoteDebug(!remoteDebug)}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
-                  remoteDebug ? "translate-x-4" : ""
-                }`}
-              />
-            </button>
-          </label>
-
-          {remoteDebug && (
-            <div className="pl-6 flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">Port:</label>
-              <Input
-                type="number"
-                value={debugPort}
-                onChange={(e) => setDebugPort(parseInt(e.target.value) || 9229)}
-                className="w-24 h-7 text-xs"
-              />
-            </div>
-          )}
-
-          <div className="border-t border-[var(--glass-border)]" />
-
-          {/* Port Mappings */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm">Ports</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 text-xs"
-                onClick={() => setPorts([...ports, ""])}
-              >
-                <Plus className="h-3 w-3 mr-1" /> Add
-              </Button>
-            </div>
-            {ports.map((port, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <Input
-                  placeholder="8080:8080"
-                  value={port}
-                  onChange={(e) => {
-                    const next = [...ports];
-                    next[i] = e.target.value;
-                    setPorts(next);
-                  }}
-                  className="h-7 text-xs font-mono flex-1"
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 shrink-0"
-                  onClick={() => setPorts(ports.filter((_, j) => j !== i))}
-                  disabled={ports.length <= 1}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
-              </div>
-            ))}
-            <p className="text-[10px] text-muted-foreground">
-              host:container format (e.g. 3000:3000, 5432:5432)
-            </p>
-          </div>
-
-          <div className="border-t border-[var(--glass-border)]" />
-
-          {/* Startup Command */}
-          <div className="space-y-2">
-            <span className="text-sm">Startup Command</span>
-            <Input
-              placeholder="e.g. npm run dev, python manage.py runserver"
-              value={startupCommand}
-              onChange={(e) => setStartupCommand(e.target.value)}
-              className="h-7 text-xs font-mono"
-            />
-            <p className="text-[10px] text-muted-foreground">
-              Override the default container CMD.
-            </p>
-          </div>
-
-          {/* Resource Limits */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm">Resource Limits</span>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <CpuSlider value={cpus} onChange={setCpus} maxCpus={hostInfo?.cpus ?? 16} compact />
-              <MemorySlider value={memory} onChange={setMemory} maxMemoryGiB={hostInfo ? Math.floor(hostInfo.memory_gib) : 64} compact />
-            </div>
-          </div>
-        </div>
-
-        {/* Environment Variables */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Environment Variables</h3>
-          <ProjectEnvSelector project={project} />
-          <div className="border-t pt-3 mt-3">
-            <EnvironmentTab project={project} />
-          </div>
-        </div>
-          </>
-        ) : (
+        {/* ─── Active service configuration ────────────────────────────── */}
+        {project.services.find((s) => s.id === activeTab) ? (
           <ServiceTabContent
             project={project}
             serviceId={activeTab}
             onUpdate={(updated) => updateServiceMut.mutate({ projectId: project.id, service: updated })}
             onRemove={(serviceId) => {
               removeServiceMut.mutate({ projectId: project.id, serviceId });
-              setActiveTab("default");
+              const next = project.services.find((s) => s.id !== serviceId);
+              setActiveTab(next?.id || "");
             }}
             onOpenTerminal={(cid) => openTerminal.mutate(cid)}
             onCreateNetwork={(name, cb) => createNetwork.mutate({ name }, { onSuccess: cb })}
             networkList={networkList.map((n) => n.name)}
             volumeList={volumeList}
+            namedVolumes={namedVolumes}
+            onNamedVolumesChange={setNamedVolumes}
           />
+        ) : (
+          <div className="glass-panel rounded-lg p-4 text-center">
+            <p className="text-xs text-muted-foreground">
+              No service selected. Click <code className="font-mono">+</code> on the tab bar above to add one.
+            </p>
+          </div>
         )}
 
         {/* Save / Rebuild notice */}
@@ -1100,9 +676,11 @@ interface ServiceTabContentProps {
   onCreateNetwork: (name: string, cb: () => void) => void;
   networkList: string[];
   volumeList: { name: string }[];
+  namedVolumes: NamedVolume[];
+  onNamedVolumesChange: (volumes: NamedVolume[]) => void;
 }
 
-function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTerminal, onCreateNetwork, networkList, volumeList }: ServiceTabContentProps) {
+function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTerminal, onCreateNetwork, networkList, volumeList, namedVolumes, onNamedVolumesChange }: ServiceTabContentProps) {
   const service = project.services.find((s) => s.id === serviceId);
   const svcStatus = project.service_statuses?.find((s) => s.service_id === serviceId);
 
@@ -1121,6 +699,17 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
   const [envVars, setEnvVars] = useState(service.env_vars);
   const [cpus, setCpus] = useState(service.cpus || "");
   const [memory, setMemory] = useState(service.memory || "");
+  const [workingDir, setWorkingDir] = useState(service.working_dir || "");
+  const [remoteDebug, setRemoteDebug] = useState<boolean>(service.remote_debug ?? false);
+  const [debugPort, setDebugPort] = useState<number>(service.debug_port ?? 9229);
+  const [envBinding, setEnvBinding] = useState<ProjectEnvBinding>(
+    service.env_binding || {
+      profile_id: null,
+      select_all: true,
+      selected_keys: [],
+      excluded_keys: [],
+    }
+  );
 
   useEffect(() => {
     setName(service.name);
@@ -1136,6 +725,17 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
     setEnvVars(service.env_vars);
     setCpus(service.cpus || "");
     setMemory(service.memory || "");
+    setWorkingDir(service.working_dir || "");
+    setRemoteDebug(service.remote_debug ?? false);
+    setDebugPort(service.debug_port ?? 9229);
+    setEnvBinding(
+      service.env_binding || {
+        profile_id: null,
+        select_all: true,
+        selected_keys: [],
+        excluded_keys: [],
+      }
+    );
   }, [service]);
 
   const handleSave = () => {
@@ -1153,6 +753,10 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
       env_vars: envVars,
       cpus: cpus || null,
       memory: memory || null,
+      working_dir: workingDir.trim() || null,
+      remote_debug: remoteDebug,
+      debug_port: debugPort,
+      env_binding: envBinding,
     });
   };
 
@@ -1160,9 +764,23 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
     <>
       {/* Service Name */}
       <div className="glass-panel rounded-lg p-4 space-y-3">
-        <h3 className="text-sm font-semibold">Service Name</h3>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Tag className="h-4 w-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold">Service Name</h3>
+          </div>
+          {service.is_default && (
+            <Badge variant="outline" className="text-[9px] uppercase tracking-wide">
+              default
+            </Badge>
+          )}
+        </div>
         <Input value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-xs font-mono" />
-        <p className="text-[10px] text-muted-foreground">This name is used as the container name.</p>
+        <p className="text-[10px] text-muted-foreground">
+          {service.is_default
+            ? "This is the project's default service. It cannot be removed, but the name is yours to change."
+            : "This name is used as the container name."}
+        </p>
       </div>
 
       {/* Dependencies */}
@@ -1278,27 +896,218 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
         <p className="text-[10px] text-muted-foreground">host:container (e.g. 3000:3000)</p>
       </div>
 
-      {/* Volumes */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Volumes</h3>
-          </div>
-          <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setVolumes([...volumes, { mount_type: "bind", source: "", target: "", readonly: false }])}><Plus className="h-3 w-3 mr-1" /> Add</Button>
+      {/* Volumes (shared + per-service mounts) */}
+      <div className="glass-panel rounded-lg p-4 space-y-4">
+        <div className="flex items-center gap-2">
+          <HardDrive className="h-4 w-4 text-muted-foreground" />
+          <h3 className="text-sm font-semibold">Volumes</h3>
         </div>
-        {volumes.length === 0 && <p className="text-[10px] text-muted-foreground">No volumes. Inherits from project defaults.</p>}
-        {volumes.map((vol, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <select value={vol.mount_type} onChange={(e) => { const next = [...volumes]; next[i] = { ...vol, mount_type: e.target.value as "bind" | "volume" }; setVolumes(next); }} className="h-7 text-[10px] bg-transparent border border-[var(--glass-border)] rounded-md px-1">
-              <option value="bind">Bind</option>
-              <option value="volume">Volume</option>
-            </select>
-            <Input placeholder="source" value={vol.source} onChange={(e) => { const next = [...volumes]; next[i] = { ...vol, source: e.target.value }; setVolumes(next); }} className="h-7 text-xs font-mono flex-1" />
-            <Input placeholder="target" value={vol.target} onChange={(e) => { const next = [...volumes]; next[i] = { ...vol, target: e.target.value }; setVolumes(next); }} className="h-7 text-xs font-mono flex-1" />
-            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setVolumes(volumes.filter((_, j) => j !== i))}><Trash2 className="h-3 w-3" /></Button>
+
+        {/* Shared Volumes — project-wide named volumes editable from any service tab. */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold">Shared Volumes</h4>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 text-xs"
+              onClick={() =>
+                onNamedVolumesChange([...namedVolumes, { name: "", driver: null }])
+              }
+            >
+              <Plus className="h-3 w-3 mr-1" /> Add
+            </Button>
           </div>
-        ))}
+          <p className="text-[10px] text-muted-foreground">
+            Project-wide named volumes created on start. Visible from every service tab.
+          </p>
+          {namedVolumes.length === 0 && (
+            <p className="text-[10px] text-muted-foreground">No shared volumes defined.</p>
+          )}
+          {namedVolumes.map((vol, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <Input
+                placeholder="Volume name"
+                value={vol.name}
+                onChange={(e) => {
+                  const next = [...namedVolumes];
+                  next[i] = { ...vol, name: e.target.value };
+                  onNamedVolumesChange(next);
+                }}
+                className="h-7 text-xs font-mono flex-1"
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                onClick={() => onNamedVolumesChange(namedVolumes.filter((_, j) => j !== i))}
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            </div>
+          ))}
+        </div>
+
+        <div className="border-t border-[var(--glass-border)]" />
+
+        {/* Mounts — this service's mount points. */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold">Mounts</h4>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 text-xs"
+              onClick={() =>
+                setVolumes([
+                  ...volumes,
+                  { mount_type: "bind", source: "", target: "", readonly: false },
+                ])
+              }
+            >
+              <Plus className="h-3 w-3 mr-1" /> Add
+            </Button>
+          </div>
+          {volumes.length === 0 && (
+            <p className="text-[10px] text-muted-foreground">No mounts configured for this service.</p>
+          )}
+          {volumes.map((vol, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select
+                value={vol.mount_type}
+                onChange={(e) => {
+                  const next = [...volumes];
+                  next[i] = { ...vol, mount_type: e.target.value as "bind" | "volume" };
+                  setVolumes(next);
+                }}
+                className="h-7 text-[10px] bg-transparent border border-[var(--glass-border)] rounded-md px-1"
+              >
+                <option value="bind">Bind</option>
+                <option value="volume">Volume</option>
+              </select>
+              {vol.mount_type === "volume" ? (
+                <div className="flex-1 relative">
+                  <select
+                    value={vol.source}
+                    onChange={(e) => {
+                      const next = [...volumes];
+                      next[i] = { ...vol, source: e.target.value };
+                      setVolumes(next);
+                    }}
+                    className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    <option value="">Select volume...</option>
+                    {namedVolumes
+                      .filter((v) => v.name.trim())
+                      .map((v) => (
+                        <option key={`shared-${v.name}`} value={v.name}>
+                          {v.name} (shared)
+                        </option>
+                      ))}
+                    {volumeList
+                      .filter(
+                        (v) => !namedVolumes.some((nv) => nv.name === v.name)
+                      )
+                      .map((v) => (
+                        <option key={v.name} value={v.name}>
+                          {v.name}
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+                </div>
+              ) : (
+                <Input
+                  placeholder="source (host path)"
+                  value={vol.source}
+                  onChange={(e) => {
+                    const next = [...volumes];
+                    next[i] = { ...vol, source: e.target.value };
+                    setVolumes(next);
+                  }}
+                  className="h-7 text-xs font-mono flex-1"
+                />
+              )}
+              <span className="text-[10px] text-muted-foreground shrink-0">→</span>
+              <Input
+                placeholder="target (container path)"
+                value={vol.target}
+                onChange={(e) => {
+                  const next = [...volumes];
+                  next[i] = { ...vol, target: e.target.value };
+                  setVolumes(next);
+                }}
+                className="h-7 text-xs font-mono flex-1"
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => setVolumes(volumes.filter((_, j) => j !== i))}
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Runtime */}
+      <div className="glass-panel rounded-lg p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Eye className="h-4 w-4 text-muted-foreground" />
+          <h3 className="text-sm font-semibold">Runtime</h3>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-sm">Working Directory</label>
+          <Input
+            placeholder="e.g. /app (empty = image default)"
+            value={workingDir}
+            onChange={(e) => setWorkingDir(e.target.value)}
+            className="h-7 text-xs font-mono"
+          />
+          <p className="text-[10px] text-muted-foreground">
+            Passed as <code>-w</code> to container run.
+          </p>
+        </div>
+
+        <div className="border-t border-[var(--glass-border)]" />
+
+        <label className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Bug className="h-4 w-4 text-muted-foreground" />
+            <div>
+              <span className="text-sm">Remote Debug</span>
+              <p className="text-[11px] text-muted-foreground">
+                Expose a debug port for remote debugging tools.
+              </p>
+            </div>
+          </div>
+          <button
+            className={`relative h-5 w-9 rounded-full transition-colors ${
+              remoteDebug ? "bg-primary" : "bg-muted"
+            }`}
+            onClick={() => setRemoteDebug(!remoteDebug)}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                remoteDebug ? "translate-x-4" : ""
+              }`}
+            />
+          </button>
+        </label>
+        {remoteDebug && (
+          <div className="pl-6 flex items-center gap-2">
+            <label className="text-xs text-muted-foreground">Port:</label>
+            <Input
+              type="number"
+              value={debugPort}
+              onChange={(e) => setDebugPort(parseInt(e.target.value) || 9229)}
+              className="w-24 h-7 text-xs"
+            />
+          </div>
+        )}
       </div>
 
       {/* Startup Command */}
@@ -1331,19 +1140,76 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
       {/* Resource Limits */}
       <ServiceResourceSliders cpus={cpus} setCpus={setCpus} memory={memory} setMemory={setMemory} />
 
-      {/* Environment Variables */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <h3 className="text-sm font-semibold">Environment Variables</h3>
-        <p className="text-[10px] text-muted-foreground">Service-specific env vars override project-level variables with the same key.</p>
+      {/* Environment */}
+      <div className="glass-panel rounded-lg p-4 space-y-4">
+        <h3 className="text-sm font-semibold">Environment</h3>
+
+        {/* Global profile binding */}
+        <EnvBindingSelector
+          binding={envBinding}
+          onBindingChange={setEnvBinding}
+          title="Global Profile"
+          hint="Select a global profile to inject environment variables into this service's container."
+        />
+
+        <div className="border-t border-[var(--glass-border)]" />
+
+        {/* Inline per-service env vars */}
         <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold">Inline Variables</h4>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 text-xs"
+              onClick={() =>
+                setEnvVars([
+                  ...envVars,
+                  { key: "", value: "", source: "manual" as const, secret: false, profile: "default" },
+                ])
+              }
+            >
+              <Plus className="h-3 w-3 mr-1" /> Add
+            </Button>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Inline variables override matching keys from the global profile.
+          </p>
+          {envVars.length === 0 && (
+            <p className="text-[10px] text-muted-foreground">No inline variables defined.</p>
+          )}
           {envVars.map((v, i) => (
             <div key={i} className="flex items-center gap-2">
-              <Input placeholder="KEY" value={v.key} onChange={(e) => { const next = [...envVars]; next[i] = { ...v, key: e.target.value }; setEnvVars(next); }} className="h-7 text-xs font-mono flex-1" />
-              <Input placeholder="value" value={v.value} onChange={(e) => { const next = [...envVars]; next[i] = { ...v, value: e.target.value }; setEnvVars(next); }} className="h-7 text-xs font-mono flex-1" />
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEnvVars(envVars.filter((_, j) => j !== i))}><Trash2 className="h-3 w-3" /></Button>
+              <Input
+                placeholder="KEY"
+                value={v.key}
+                onChange={(e) => {
+                  const next = [...envVars];
+                  next[i] = { ...v, key: e.target.value };
+                  setEnvVars(next);
+                }}
+                className="h-7 text-xs font-mono flex-1"
+              />
+              <Input
+                placeholder="value"
+                value={v.value}
+                onChange={(e) => {
+                  const next = [...envVars];
+                  next[i] = { ...v, value: e.target.value };
+                  setEnvVars(next);
+                }}
+                className="h-7 text-xs font-mono flex-1"
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => setEnvVars(envVars.filter((_, j) => j !== i))}
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
             </div>
           ))}
-          <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setEnvVars([...envVars, { key: "", value: "", source: "manual" as const, secret: false, profile: "default" }])}><Plus className="h-3 w-3 mr-1" /> Add Variable</Button>
         </div>
       </div>
 
@@ -1361,8 +1227,18 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
 
       {/* Actions */}
       <div className="flex gap-2">
-        <Button size="sm" className="flex-1" onClick={handleSave}><Save className="h-3.5 w-3.5 mr-1" /> Save Service</Button>
-        <Button size="sm" variant="destructive" onClick={() => onRemove(serviceId)}><Trash2 className="h-3.5 w-3.5 mr-1" /> Remove</Button>
+        <Button size="sm" className="flex-1" onClick={handleSave}>
+          <Save className="h-3.5 w-3.5 mr-1" /> Save Service
+        </Button>
+        <Button
+          size="sm"
+          variant="destructive"
+          onClick={() => onRemove(serviceId)}
+          disabled={service.is_default}
+          title={service.is_default ? "The default service cannot be removed" : "Remove this service"}
+        >
+          <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove
+        </Button>
       </div>
     </>
   );
