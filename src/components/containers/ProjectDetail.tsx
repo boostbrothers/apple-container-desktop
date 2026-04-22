@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -80,6 +80,8 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
   const [dnsDomain, setDnsDomain] = useState(project.dns_domain || "");
   const [dnsHostname, setDnsHostname] = useState(project.dns_hostname || "");
   const [hasChanges, setHasChanges] = useState(false);
+  const [serviceDirty, setServiceDirty] = useState(false);
+  const serviceSaveRef = useRef<ServiceTabHandle>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [isRunning, setIsRunning] = useState(false);
 
@@ -261,6 +263,18 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             </div>
           </div>
           <div className="flex gap-1 shrink-0">
+            {serviceDirty && (
+              <Button
+                size="sm"
+                variant="default"
+                onClick={() => serviceSaveRef.current?.save()}
+                disabled={updateServiceMut.isPending}
+                title="Save changes to this service"
+              >
+                <Save className="h-3.5 w-3.5 mr-1" />
+                Save Service
+              </Button>
+            )}
             {project.status === "running" ? (
               <>
                 <Button
@@ -576,6 +590,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
         {/* ─── Active service configuration ────────────────────────────── */}
         {project.services.find((s) => s.id === activeTab) ? (
           <ServiceTabContent
+            ref={serviceSaveRef}
             project={project}
             serviceId={activeTab}
             onUpdate={(updated) => updateServiceMut.mutate({ projectId: project.id, service: updated })}
@@ -590,6 +605,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             volumeList={volumeList}
             namedVolumes={namedVolumes}
             onNamedVolumesChange={setNamedVolumes}
+            onDirtyChange={setServiceDirty}
           />
         ) : (
           <div className="glass-panel rounded-lg p-4 text-center">
@@ -674,9 +690,14 @@ interface ServiceTabContentProps {
   volumeList: { name: string }[];
   namedVolumes: NamedVolume[];
   onNamedVolumesChange: (volumes: NamedVolume[]) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTerminal, onCreateNetwork, networkList, volumeList, namedVolumes, onNamedVolumesChange }: ServiceTabContentProps) {
+export interface ServiceTabHandle {
+  save: () => void;
+}
+
+const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTerminal, onCreateNetwork, networkList, volumeList, namedVolumes, onNamedVolumesChange, onDirtyChange }, ref) {
   const service = project.services.find((s) => s.id === serviceId);
   const svcStatus = project.service_statuses?.find((s) => s.service_id === serviceId);
 
@@ -755,6 +776,44 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
       env_binding: envBinding,
     });
   };
+
+  // Expose the current save function imperatively so the project header can
+  // trigger it. A ref keeps the latest closure without re-binding each render.
+  const saveRef = useRef(handleSave);
+  saveRef.current = handleSave;
+  useImperativeHandle(ref, () => ({ save: () => saveRef.current() }), []);
+
+  // Notify parent whenever this service tab has unsaved edits so the
+  // header-level Save Service button can show up.
+  const dirty =
+    name !== service.name ||
+    imageSource !== (service.image ? "image" : "dockerfile") ||
+    imageName !== (service.image || "") ||
+    dockerfile !== (service.dockerfile || "") ||
+    JSON.stringify(ports.filter(Boolean)) !== JSON.stringify(service.ports) ||
+    startupCmd !== (service.startup_command || "") ||
+    network !== (service.network || "") ||
+    restart !== (service.restart || "no") ||
+    JSON.stringify(dependsOn.filter(Boolean)) !== JSON.stringify(service.depends_on || []) ||
+    JSON.stringify(volumes.length > 0 ? volumes : null) !== JSON.stringify(service.volumes || null) ||
+    JSON.stringify(envVars) !== JSON.stringify(service.env_vars) ||
+    cpus !== (service.cpus || "") ||
+    memory !== (service.memory || "") ||
+    workingDir.trim() !== (service.working_dir || "") ||
+    remoteDebug !== (service.remote_debug ?? false) ||
+    debugPort !== (service.debug_port ?? 9229) ||
+    JSON.stringify(envBinding) !== JSON.stringify(
+      service.env_binding || {
+        profile_id: null,
+        select_all: true,
+        selected_keys: [],
+        excluded_keys: [],
+      }
+    );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   return (
     <>
@@ -1243,24 +1302,22 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
         </div>
       )}
 
-      {/* Actions */}
-      <div className="flex gap-2">
-        <Button size="sm" className="flex-1" onClick={handleSave}>
-          <Save className="h-3.5 w-3.5 mr-1" /> Save Service
-        </Button>
-        <Button
-          size="sm"
-          variant="destructive"
-          onClick={() => onRemove(serviceId)}
-          disabled={service.is_default}
-          title={service.is_default ? "The default service cannot be removed" : "Remove this service"}
-        >
-          <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove
-        </Button>
-      </div>
+      {/* Remove service — Save now lives in the project header. */}
+      {!service.is_default && (
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={() => onRemove(serviceId)}
+            title="Remove this service"
+          >
+            <Trash2 className="h-3.5 w-3.5 mr-1" /> Remove Service
+          </Button>
+        </div>
+      )}
     </>
   );
-}
+});
 
 // ─── ServiceResourceSliders (shared between ServiceTabContent) ─────────────
 
