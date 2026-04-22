@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Sidebar } from "./Sidebar";
 import type { Page, ComposeFilter } from "./Sidebar";
-import { AppToolbar } from "./AppToolbar";
 import { ContainerList } from "../containers/ContainerList";
 import { ProjectsPage } from "../containers/ProjectsPage";
 import { ImageList } from "../images/ImageList";
@@ -34,7 +33,6 @@ export function MainLayout() {
         onComposeFilter={setComposeFilter}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <AppToolbar />
         <main className="flex-1 min-w-0 overflow-auto">
           <div className="mx-auto w-full max-w-screen-xl px-6 py-5">
             {activePage === "containers" && (

@@ -507,8 +507,4 @@
     .hig-sheet-transition { transition: opacity 100ms linear; }
   }
 
-  /* ───────── Scrollable content offsets for unified toolbar ───────── */
-  .hig-app-content {
-    padding-top: var(--toolbar-height);
-  }
 }
