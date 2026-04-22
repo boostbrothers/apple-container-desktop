@@ -8,12 +8,22 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  FileText,
+  KeyRound,
+  HardDrive,
+  Network as NetworkIcon,
+  Code2,
 } from "lucide-react";
 import { useContainerDetail, useContainerStats } from "../../hooks/useContainerDetail";
 import { useOpenTerminalExec, useProjects } from "../../hooks/useProjects";
 import { useDnsList } from "../../hooks/useDns";
 import { ContainerHeader } from "./ContainerHeader";
 import { parseEnvEntry } from "@/lib/env-secret";
+import { StatusBadge as SharedStatusBadge } from "@/components/ui/status-badge";
+import { SectionCard } from "@/components/ui/section-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Tooltip } from "@/components/ui/tooltip";
+import { Inspector, type InspectorTab } from "@/components/ui/inspector";
 import type { ContainerDetail as ContainerDetailType } from "@/types";
 
 interface ContainerDetailProps {
@@ -24,14 +34,6 @@ interface ContainerDetailProps {
 }
 
 type InspectTab = "overview" | "environment" | "mounts" | "network" | "raw";
-
-const TABS: { id: InspectTab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "environment", label: "Environment" },
-  { id: "mounts", label: "Mounts" },
-  { id: "network", label: "Network" },
-  { id: "raw", label: "Raw JSON" },
-];
 
 export function ContainerDetail({ containerId, onBack, onViewLogs, onNavigateToProject }: ContainerDetailProps) {
   const { data: detail, isLoading, error } = useContainerDetail(containerId);
@@ -57,7 +59,7 @@ export function ContainerDetail({ containerId, onBack, onViewLogs, onNavigateToP
         <Button variant="ghost" size="sm" onClick={onBack} className="mb-4">
           <ArrowLeft className="mr-1 h-4 w-4" /> Back
         </Button>
-        <p className="text-sm text-muted-foreground">Loading container details...</p>
+        <p className="hig-callout text-muted-foreground">Loading container details…</p>
       </div>
     );
   }
@@ -68,27 +70,23 @@ export function ContainerDetail({ containerId, onBack, onViewLogs, onNavigateToP
         <Button variant="ghost" size="sm" onClick={onBack} className="mb-4">
           <ArrowLeft className="mr-1 h-4 w-4" /> Back
         </Button>
-        <p className="text-sm text-destructive">Failed to load container details.</p>
+        <p className="hig-callout text-destructive">Failed to load container details.</p>
       </div>
     );
   }
 
   const isRunning = detail.state === "running";
-  const tabCount = (id: InspectTab): number | null => {
-    switch (id) {
-      case "environment":
-        return detail.env_vars.length;
-      case "mounts":
-        return detail.mounts.length;
-      case "network":
-        return detail.networks.length;
-      default:
-        return null;
-    }
-  };
+
+  const tabs: InspectorTab<InspectTab>[] = [
+    { value: "overview", label: "Overview", icon: <FileText /> },
+    { value: "environment", label: "Environment", icon: <KeyRound />, count: detail.env_vars.length || undefined },
+    { value: "mounts", label: "Mounts", icon: <HardDrive />, count: detail.mounts.length || undefined },
+    { value: "network", label: "Network", icon: <NetworkIcon />, count: detail.networks.length || undefined },
+    { value: "raw", label: "Raw JSON", icon: <Code2 /> },
+  ];
 
   return (
-    <div className="min-w-0 flex flex-col gap-4">
+    <div className="flex h-full min-w-0 flex-col gap-4">
       <ContainerHeader
         containerId={containerId}
         view="inspect"
@@ -104,44 +102,24 @@ export function ContainerDetail({ containerId, onBack, onViewLogs, onNavigateToP
         domainUrl={domainUrl}
       />
 
-      <div className="flex items-center gap-0.5 border-b border-[var(--glass-border)] overflow-x-auto">
-        {TABS.map((t) => {
-          const count = tabCount(t.id);
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={
-                active
-                  ? "px-3.5 py-2 -mb-px border-b-2 border-primary text-sm font-semibold text-foreground inline-flex items-center gap-1.5 whitespace-nowrap"
-                  : "px-3.5 py-2 -mb-px border-b-2 border-transparent text-sm font-medium text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-              }
-              aria-current={active ? "page" : undefined}
-            >
-              {t.label}
-              {count != null && count > 0 && (
-                <span className="text-[10.5px] font-normal text-muted-foreground tabular-nums">
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <div className="min-h-0 flex-1">
+        <Inspector tabs={tabs} activeTab={tab} onTabChange={setTab}>
+          <div className="py-4">
+            {tab === "overview" && (
+              <OverviewTab
+                detail={detail}
+                stats={stats}
+                containerId={containerId}
+                isRunning={isRunning}
+              />
+            )}
+            {tab === "environment" && <EnvironmentTab detail={detail} />}
+            {tab === "mounts" && <MountsTab detail={detail} />}
+            {tab === "network" && <NetworkTab detail={detail} />}
+            {tab === "raw" && <RawTab detail={detail} />}
+          </div>
+        </Inspector>
       </div>
-
-      {tab === "overview" && (
-        <OverviewTab
-          detail={detail}
-          stats={stats}
-          containerId={containerId}
-          isRunning={isRunning}
-        />
-      )}
-      {tab === "environment" && <EnvironmentTab detail={detail} />}
-      {tab === "mounts" && <MountsTab detail={detail} />}
-      {tab === "network" && <NetworkTab detail={detail} />}
-      {tab === "raw" && <RawTab detail={detail} />}
     </div>
   );
 }
@@ -165,32 +143,28 @@ function SummaryHead({
   const isRunning = detail.state === "running";
 
   return (
-    <section className="glass-section p-4 flex items-center gap-3.5">
+    <section className="glass-section flex items-center gap-3.5 rounded-xl p-4">
       <div
         aria-hidden
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-primary to-[color-mix(in_oklch,var(--primary)_65%,#000)] text-primary-foreground font-mono text-[11px] font-semibold"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-primary to-[color-mix(in_oklch,var(--primary)_65%,#000)] font-mono text-[11px] font-semibold text-primary-foreground"
       >
         {avatarChar}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-semibold tracking-tight truncate">
-            {detail.name || shortId}
-          </h2>
-          <StatusBadge state={detail.state} />
+          <h2 className="hig-title-2 truncate">{detail.name || shortId}</h2>
+          <StatusPill state={detail.state} />
           {detail.pid != null && (
-            <span className="text-xs text-muted-foreground">
+            <span className="hig-footnote text-muted-foreground">
               PID <span className="font-mono text-foreground/70">{detail.pid}</span>
             </span>
           )}
           {detail.restart_policy && (
-            <span className="text-xs text-muted-foreground">
-              · {detail.restart_policy}
-            </span>
+            <span className="hig-footnote text-muted-foreground">· {detail.restart_policy}</span>
           )}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted-foreground">
-          <span className="font-mono text-foreground/70 truncate max-w-[280px]" title={detail.image}>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 hig-footnote text-muted-foreground">
+          <span className="max-w-[280px] truncate font-mono text-foreground/70" title={detail.image}>
             {detail.image}
           </span>
           {projectName && (
@@ -203,8 +177,8 @@ function SummaryHead({
           )}
           <span className="text-muted-foreground/60">·</span>
           <span className="inline-flex items-center gap-1">
-            <span className="font-mono text-[11px]">id {shortId}</span>
-            <CopyIconButton value={containerId} title="Copy full container id" />
+            <span className="font-mono">id {shortId}</span>
+            <CopyIconButton value={containerId} label="Copy full container id" />
           </span>
           {domainUrl && (
             <>
@@ -213,7 +187,7 @@ function SummaryHead({
                 href={`http://${domainUrl}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[11px] text-primary hover:underline"
+                className="hig-focus-ring inline-flex items-center gap-1 rounded font-mono text-primary hover:underline"
               >
                 <Globe className="h-3 w-3" />
                 {domainUrl}
@@ -232,26 +206,12 @@ function SummaryHead({
   );
 }
 
-function StatusBadge({ state }: { state: string }) {
+function StatusPill({ state }: { state: string }) {
   const running = state === "running";
   return (
-    <span
-      className={
-        running
-          ? "inline-flex items-center gap-1.5 rounded-full bg-[color:var(--status-running-bg)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--status-running-text)] border border-[color:var(--status-running-border)]"
-          : "inline-flex items-center gap-1.5 rounded-full bg-[color:var(--status-stopped-bg)] px-2 py-0.5 text-[11px] font-medium text-[color:var(--status-stopped-text)] border border-[color:var(--status-stopped-border)]"
-      }
-    >
-      <span
-        className={
-          running
-            ? "h-1.5 w-1.5 rounded-full bg-[color:var(--status-running-text)]"
-            : "h-1.5 w-1.5 rounded-full bg-[color:var(--status-stopped-text)]"
-        }
-        style={running ? { boxShadow: "var(--status-running-glow)" } : undefined}
-      />
+    <SharedStatusBadge variant={running ? "running" : "stopped"}>
       {state || "unknown"}
-    </span>
+    </SharedStatusBadge>
   );
 }
 
@@ -266,11 +226,9 @@ function OverviewTab({
   containerId: string;
   isRunning: boolean;
 }) {
-  const openTerminal = useOpenTerminalExec();
-
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] items-start glass-group p-3">
-      <div className="flex flex-col gap-3">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="flex flex-col gap-4">
         {detail.ports.length > 0 && <PortsCard detail={detail} />}
         <MetadataCard detail={detail} />
         {(detail.restart_policy || detail.cmd || detail.entrypoint || detail.working_dir || detail.user) && (
@@ -279,156 +237,136 @@ function OverviewTab({
         {stats && <ResourceCard stats={stats} />}
       </div>
 
-      <aside className="flex flex-col gap-3">
-        {isRunning && (
-          <div className="glass-card p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-              Terminal
-            </div>
-            <div className="flex items-center gap-1.5">
-              <code className="text-[11px] font-mono bg-black/25 px-2 py-1 rounded flex-1 truncate text-foreground/75">
-                exec -it {containerId.slice(0, 12)} /bin/sh
-              </code>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 shrink-0"
-                onClick={() => navigator.clipboard.writeText(`container exec -it ${containerId} /bin/sh`)}
-                title="Copy command"
-              >
-                <Copy className="h-3 w-3" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 shrink-0"
-                onClick={() => openTerminal.mutate(containerId)}
-                disabled={openTerminal.isPending}
-                title="Open in external terminal"
-              >
-                <SquareTerminal className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            {openTerminal.isError && (
-              <p className="text-[11px] text-destructive mt-1.5">
-                Failed to open terminal. Check Settings &gt; Terminal.
-              </p>
-            )}
-          </div>
-        )}
+      <aside className="flex flex-col gap-4">
+        {isRunning && <TerminalCard containerId={containerId} />}
         {detail.labels.length > 0 && <LabelsCard detail={detail} />}
       </aside>
     </div>
   );
 }
 
+function TerminalCard({ containerId }: { containerId: string }) {
+  const openTerminal = useOpenTerminalExec();
+  return (
+    <SectionCard title="Terminal" divided={false}>
+      <div className="flex flex-col gap-2 p-4">
+        <div className="flex items-center gap-1.5">
+          <code className="flex-1 truncate rounded bg-black/25 px-2 py-1 font-mono hig-footnote text-foreground/80">
+            exec -it {containerId.slice(0, 12)} /bin/sh
+          </code>
+          <Tooltip label="Copy command">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0"
+              onClick={() =>
+                navigator.clipboard.writeText(`container exec -it ${containerId} /bin/sh`)
+              }
+              aria-label="Copy command"
+            >
+              <Copy className="h-3 w-3" />
+            </Button>
+          </Tooltip>
+          <Tooltip label="Open in terminal">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0"
+              onClick={() => openTerminal.mutate(containerId)}
+              disabled={openTerminal.isPending}
+              aria-label="Open in external terminal"
+            >
+              <SquareTerminal className="h-3.5 w-3.5" />
+            </Button>
+          </Tooltip>
+        </div>
+        {openTerminal.isError && (
+          <p className="hig-footnote text-destructive">
+            Failed to open terminal. Check Settings &gt; Terminal.
+          </p>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
+
 function PortsCard({ detail }: { detail: ContainerDetailType }) {
   return (
-    <div className="glass-card p-4">
-      <div className="flex items-center justify-between mb-2.5">
-        <h3 className="text-sm font-semibold">Ports</h3>
-        <span className="text-[11px] text-muted-foreground">
+    <SectionCard
+      title="Ports"
+      badge={
+        <span className="hig-footnote text-muted-foreground">
           {detail.ports.length} {detail.ports.length === 1 ? "mapping" : "mappings"}
         </span>
-      </div>
-      <div className="flex flex-col gap-2">
-        {detail.ports.map((port, i) => (
-          <div
-            key={i}
-            className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-lg bg-black/5 dark:bg-white/5 px-3 py-2"
-          >
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Host
-              </div>
-              <div className="mt-0.5 font-mono text-[12.5px] text-primary">
-                {port.host_port ? `localhost:${port.host_port}` : "—"}
-              </div>
-            </div>
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" aria-hidden />
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Container
-              </div>
-              <div className="mt-0.5 font-mono text-[12.5px]">
-                :{port.container_port}
-                <span className="text-muted-foreground/70">/{port.protocol}</span>
-              </div>
+      }
+    >
+      {detail.ports.map((port, i) => (
+        <div
+          key={i}
+          className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5"
+        >
+          <div>
+            <div className="hig-section-header">Host</div>
+            <div className="mt-0.5 font-mono hig-body text-primary">
+              {port.host_port ? `localhost:${port.host_port}` : "—"}
             </div>
           </div>
-        ))}
-      </div>
-    </div>
+          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" aria-hidden />
+          <div>
+            <div className="hig-section-header">Container</div>
+            <div className="mt-0.5 font-mono hig-body">
+              :{port.container_port}
+              <span className="text-muted-foreground/70">/{port.protocol}</span>
+            </div>
+          </div>
+        </div>
+      ))}
+    </SectionCard>
   );
 }
 
 function MetadataCard({ detail }: { detail: ContainerDetailType }) {
+  const rows: [string, string | null | undefined][] = [
+    ["Image", detail.image],
+    ["Hostname", detail.hostname || null],
+    ["Platform", detail.platform || "—"],
+    ["Created", detail.created],
+    ["Status", detail.status],
+  ];
   return (
-    <div className="glass-card p-4">
-      <h3 className="mb-2.5 text-sm font-semibold">Overview</h3>
-      <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
-        <dt className="text-muted-foreground">Image</dt>
-        <dd className="font-mono text-[11.5px] truncate" title={detail.image}>{detail.image}</dd>
-        {detail.hostname && (
-          <>
-            <dt className="text-muted-foreground">Hostname</dt>
-            <dd className="font-mono text-[11.5px]">{detail.hostname}</dd>
-          </>
+    <SectionCard title="Overview" divided={false}>
+      <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 px-4 py-3 hig-body">
+        {rows.map(([k, v]) =>
+          v == null ? null : (
+            <FragmentDD key={k} k={k} v={v} mono={k === "Image" || k === "Hostname"} />
+          )
         )}
-        <dt className="text-muted-foreground">Platform</dt>
-        <dd>{detail.platform || "—"}</dd>
-        <dt className="text-muted-foreground">Created</dt>
-        <dd>{detail.created}</dd>
-        <dt className="text-muted-foreground">Status</dt>
-        <dd>{detail.status}</dd>
       </dl>
-    </div>
+    </SectionCard>
   );
 }
 
 function CommandCard({ detail }: { detail: ContainerDetailType }) {
+  const cards: { label: string; value: string }[] = [];
+  if (detail.restart_policy) cards.push({ label: "Restart policy", value: detail.restart_policy });
+  const cmd = [detail.entrypoint, detail.cmd].filter(Boolean).join(" ");
+  if (cmd) cards.push({ label: "Command", value: `$ ${cmd}` });
+  if (detail.working_dir) cards.push({ label: "Working dir", value: detail.working_dir });
+  if (detail.user) cards.push({ label: "User", value: detail.user });
+
   return (
-    <div className="grid sm:grid-cols-2 gap-3">
-      {detail.restart_policy && (
-        <div className="glass-card p-3.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Restart policy
-          </div>
-          <div className="mt-1 font-mono text-[12.5px]">{detail.restart_policy}</div>
-        </div>
-      )}
-      {(detail.cmd || detail.entrypoint) && (
-        <div className="glass-card p-3.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Command
-          </div>
-          <div
-            className="mt-1 font-mono text-[12.5px] truncate"
-            title={[detail.entrypoint, detail.cmd].filter(Boolean).join(" ")}
-          >
-            <span className="text-muted-foreground">$</span>{" "}
-            {[detail.entrypoint, detail.cmd].filter(Boolean).join(" ") || "—"}
+    <div className="grid gap-3 sm:grid-cols-2">
+      {cards.map(({ label, value }) => (
+        <div
+          key={label}
+          className="rounded-xl border border-black/[0.06] bg-white/70 p-3 dark:border-white/10 dark:bg-white/[0.04]"
+        >
+          <div className="hig-section-header">{label}</div>
+          <div className="mt-1 truncate font-mono hig-body" title={value}>
+            {value}
           </div>
         </div>
-      )}
-      {detail.working_dir && (
-        <div className="glass-card p-3.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Working dir
-          </div>
-          <div className="mt-1 font-mono text-[12.5px] truncate" title={detail.working_dir}>
-            {detail.working_dir}
-          </div>
-        </div>
-      )}
-      {detail.user && (
-        <div className="glass-card p-3.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-            User
-          </div>
-          <div className="mt-1 font-mono text-[12.5px]">{detail.user}</div>
-        </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -442,76 +380,73 @@ function ResourceCard({ stats }: { stats: NonNullable<ReturnType<typeof useConta
     ["PIDs", stats.pids],
   ];
   return (
-    <div className="glass-card p-4">
-      <h3 className="mb-2.5 text-sm font-semibold">Resource usage</h3>
-      <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
+    <SectionCard title="Resource usage" divided={false}>
+      <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 px-4 py-3 hig-body">
         {rows.map(([k, v]) => (
-          <FragmentDD key={k} k={k} v={v} />
+          <FragmentDD key={k} k={k} v={v} mono />
         ))}
       </dl>
-    </div>
+    </SectionCard>
   );
 }
 
-function FragmentDD({ k, v }: { k: string; v: string }) {
+function FragmentDD({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
     <>
       <dt className="text-muted-foreground">{k}</dt>
-      <dd className="font-mono text-[11.5px]">{v}</dd>
+      <dd className={mono ? "truncate font-mono" : "truncate"} title={v}>
+        {v}
+      </dd>
     </>
   );
 }
 
 function LabelsCard({ detail }: { detail: ContainerDetailType }) {
   return (
-    <div className="glass-card p-3 flex flex-col gap-1.5 max-h-[400px] overflow-hidden">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Labels</h3>
-        <span className="text-[11px] text-muted-foreground tabular-nums">
-          {detail.labels.length}
-        </span>
+    <SectionCard
+      title="Labels"
+      badge={<span className="hig-footnote text-muted-foreground tabular-nums">{detail.labels.length}</span>}
+    >
+      <div className="max-h-[420px] overflow-y-auto">
+        {detail.labels.map((label, i) => (
+          <div
+            key={i}
+            className="grid grid-cols-[minmax(0,40%)_minmax(0,60%)] gap-2 px-4 py-1.5 hig-footnote"
+          >
+            <span className="truncate font-mono text-muted-foreground" title={label.key}>
+              {label.key}
+            </span>
+            <span className="break-all font-mono">{label.value}</span>
+          </div>
+        ))}
       </div>
-      <div className="overflow-y-auto -mx-1">
-        <div className="flex flex-col">
-          {detail.labels.map((label, i) => (
-            <div
-              key={i}
-              className="grid grid-cols-[minmax(0,40%)_minmax(0,60%)] gap-2 px-1 py-1 border-b border-[var(--glass-border)]/60 last:border-0 text-[11px]"
-            >
-              <span className="font-mono text-muted-foreground truncate" title={label.key}>{label.key}</span>
-              <span className="font-mono break-all">{label.value}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+    </SectionCard>
   );
 }
 
 function EnvironmentTab({ detail }: { detail: ContainerDetailType }) {
   if (detail.env_vars.length === 0) {
-    return <EmptyCard message="This container has no environment variables." />;
+    return (
+      <EmptyState
+        icon={<KeyRound />}
+        title="No environment variables"
+        description="This container doesn't declare any environment variables."
+      />
+    );
   }
   const rows = detail.env_vars.map((raw, i) => ({ idx: i, ...parseEnvEntry(raw) }));
   return (
-    <div className="glass-section p-0 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--glass-border)]">
-        <h3 className="text-sm font-semibold">
-          Environment
-          <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-            {rows.length} variables
-          </span>
-        </h3>
-        <span className="text-[10.5px] text-muted-foreground">
-          Secrets are masked by default
-        </span>
-      </div>
-      <div className="max-h-[520px] overflow-y-auto divide-y divide-[var(--glass-border)]/60">
+    <SectionCard
+      title="Environment"
+      badge={<span className="hig-footnote text-muted-foreground">{rows.length} variables</span>}
+      actions={<span className="hig-footnote text-muted-foreground">Secrets are masked by default</span>}
+    >
+      <div className="max-h-[520px] overflow-y-auto">
         {rows.map((row) => (
           <EnvRow key={row.idx} row={row} />
         ))}
       </div>
-    </div>
+    </SectionCard>
   );
 }
 
@@ -519,34 +454,35 @@ function EnvRow({ row }: { row: ReturnType<typeof parseEnvEntry> & { idx: number
   const [revealed, setRevealed] = useState(false);
   const shown = row.isSecret && !revealed ? row.displayValue : row.rawValue;
   return (
-    <div className="grid grid-cols-[minmax(140px,220px)_1fr_auto] gap-x-4 items-center px-4 py-2 hover:bg-[var(--glass-bg-hover)]">
-      <div className="flex items-center gap-2 min-w-0">
-        <span className="font-mono text-[12px] text-muted-foreground truncate" title={row.key}>
+    <div className="grid grid-cols-[minmax(140px,220px)_1fr_auto] items-center gap-x-4 px-4 py-2 hover:bg-[var(--glass-bg-hover)]">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate font-mono hig-footnote text-muted-foreground" title={row.key}>
           {row.key}
         </span>
         {row.isSecret && (
-          <span className="text-[9px] font-semibold tracking-wider uppercase rounded px-1.5 py-0.5 bg-rose-500/15 text-rose-500">
+          <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-rose-500">
             Secret
           </span>
         )}
       </div>
-      <div className="font-mono text-[11.5px] break-all min-w-0">
+      <div className="min-w-0 break-all font-mono hig-footnote">
         {shown || <span className="text-muted-foreground/60">(empty)</span>}
       </div>
       <div className="flex items-center gap-0.5">
         {row.isSecret && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            onClick={() => setRevealed((v) => !v)}
-            title={revealed ? "Hide value" : "Reveal value"}
-            aria-label={revealed ? "Hide value" : "Reveal value"}
-          >
-            {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          </Button>
+          <Tooltip label={revealed ? "Hide value" : "Reveal value"}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => setRevealed((v) => !v)}
+              aria-label={revealed ? "Hide value" : "Reveal value"}
+            >
+              {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </Button>
+          </Tooltip>
         )}
-        <CopyIconButton value={row.rawValue} title="Copy value" />
+        <CopyIconButton value={row.rawValue} label="Copy value" />
       </div>
     </div>
   );
@@ -554,49 +490,52 @@ function EnvRow({ row }: { row: ReturnType<typeof parseEnvEntry> & { idx: number
 
 function MountsTab({ detail }: { detail: ContainerDetailType }) {
   if (detail.mounts.length === 0) {
-    return <EmptyCard message="This container has no mounts." />;
+    return (
+      <EmptyState
+        icon={<HardDrive />}
+        title="No mounts"
+        description="This container has no volumes or bind mounts."
+      />
+    );
   }
   return (
-    <div className="glass-section p-0 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--glass-border)]">
-        <h3 className="text-sm font-semibold">Mounts</h3>
-        <span className="text-[11px] text-muted-foreground">
+    <SectionCard
+      title="Mounts"
+      badge={
+        <span className="hig-footnote text-muted-foreground">
           {detail.mounts.length} {detail.mounts.length === 1 ? "mount" : "mounts"}
         </span>
-      </div>
-      <div className="divide-y divide-[var(--glass-border)]/60">
-        {detail.mounts.map((m, i) => (
-          <div
-            key={i}
-            className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-3 px-4 py-3 hover:bg-[var(--glass-bg-hover)]"
-          >
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Host {m.mount_type === "volume" ? "volume" : "path"}
-              </div>
-              <div className="mt-0.5 font-mono text-[11.5px] break-all">{m.source}</div>
+      }
+    >
+      {detail.mounts.map((m, i) => (
+        <div
+          key={i}
+          className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-3 px-4 py-3 hover:bg-[var(--glass-bg-hover)]"
+        >
+          <div className="min-w-0">
+            <div className="hig-section-header">
+              Host {m.mount_type === "volume" ? "volume" : "path"}
             </div>
-            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" aria-hidden />
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Container
-              </div>
-              <div className="mt-0.5 font-mono text-[11.5px] break-all">{m.destination}</div>
-            </div>
-            <div className="flex flex-wrap gap-1 justify-end">
-              <MountChip label={m.mount_type} />
-              {m.mode && <MountChip label={m.mode} />}
-            </div>
+            <div className="mt-0.5 break-all font-mono hig-footnote">{m.source}</div>
           </div>
-        ))}
-      </div>
-    </div>
+          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" aria-hidden />
+          <div className="min-w-0">
+            <div className="hig-section-header">Container</div>
+            <div className="mt-0.5 break-all font-mono hig-footnote">{m.destination}</div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-1">
+            <MountChip label={m.mount_type} />
+            {m.mode && <MountChip label={m.mode} />}
+          </div>
+        </div>
+      ))}
+    </SectionCard>
   );
 }
 
 function MountChip({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center rounded px-1.5 py-0.5 bg-black/5 dark:bg-white/10 font-mono text-[10.5px] text-foreground/70">
+    <span className="inline-flex items-center rounded bg-black/5 px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/70 dark:bg-white/10">
       {label}
     </span>
   );
@@ -604,46 +543,46 @@ function MountChip({ label }: { label: string }) {
 
 function NetworkTab({ detail }: { detail: ContainerDetailType }) {
   if (detail.networks.length === 0) {
-    return <EmptyCard message="This container isn't attached to any network." />;
+    return (
+      <EmptyState
+        icon={<NetworkIcon />}
+        title="Not attached to a network"
+        description="This container doesn't belong to any Apple Container network."
+      />
+    );
   }
   return (
     <div className="flex flex-col gap-3">
-      {detail.networks.map((net, i) => (
-        <div key={i} className="glass-section p-4">
-          <div className="flex items-center justify-between mb-2.5">
-            <h3 className="text-sm font-semibold">{net.name}</h3>
-          </div>
-          <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 text-[12.5px]">
-            {net.hostname && (
-              <>
-                <dt className="text-muted-foreground">Hostname</dt>
-                <dd className="font-mono text-[11.5px]">{net.hostname}</dd>
-              </>
-            )}
-            <dt className="text-muted-foreground">IPv4</dt>
-            <dd className="font-mono text-[11.5px]">{net.ip_address || "—"}</dd>
-            {net.gateway && (
-              <>
-                <dt className="text-muted-foreground">Gateway</dt>
-                <dd className="font-mono text-[11.5px]">{net.gateway}</dd>
-              </>
-            )}
-            {net.mac_address && (
-              <>
-                <dt className="text-muted-foreground">MAC</dt>
-                <dd className="font-mono text-[11.5px]">{net.mac_address}</dd>
-              </>
-            )}
-          </dl>
-        </div>
-      ))}
+      {detail.networks.map((net, i) => {
+        const rows: [string, string | null][] = [
+          ["Hostname", net.hostname || null],
+          ["IPv4", net.ip_address || "—"],
+          ["Gateway", net.gateway || null],
+          ["MAC", net.mac_address || null],
+        ];
+        return (
+          <SectionCard key={i} title={net.name} divided={false}>
+            <dl className="grid grid-cols-[minmax(110px,auto)_1fr] gap-x-4 gap-y-1.5 px-4 py-3 hig-body">
+              {rows.map(([k, v]) => (v == null ? null : <FragmentDD key={k} k={k} v={v} mono />))}
+            </dl>
+          </SectionCard>
+        );
+      })}
     </div>
   );
 }
 
 function RawTab({ detail }: { detail: ContainerDetailType }) {
   const [copied, setCopied] = useState(false);
-  if (!detail.raw_json) return <EmptyCard message="Raw inspect JSON is not available for this container." />;
+  if (!detail.raw_json) {
+    return (
+      <EmptyState
+        icon={<Code2 />}
+        title="No raw JSON available"
+        description="Inspect output is not available for this container."
+      />
+    );
+  }
 
   const handleCopy = async () => {
     try {
@@ -656,27 +595,22 @@ function RawTab({ detail }: { detail: ContainerDetailType }) {
   };
 
   return (
-    <div className="glass-section p-0 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--glass-border)]">
-        <h3 className="text-sm font-semibold">Raw JSON</h3>
-        <Button variant="ghost" size="sm" onClick={handleCopy} className="h-7 text-xs">
+    <SectionCard
+      title="Raw JSON"
+      actions={
+        <Button variant="ghost" size="sm" onClick={handleCopy} className="h-7">
           {copied ? "Copied" : "Copy"}
         </Button>
-      </div>
-      <pre className="max-h-[640px] overflow-auto bg-black/85 text-[11px] leading-relaxed text-zinc-200 font-mono p-4 whitespace-pre-wrap break-all">
+      }
+    >
+      <pre className="max-h-[640px] overflow-auto whitespace-pre-wrap break-all bg-black/85 p-4 font-mono text-[11px] leading-relaxed text-zinc-200">
         {detail.raw_json}
       </pre>
-    </div>
+    </SectionCard>
   );
 }
 
-function EmptyCard({ message }: { message: string }) {
-  return (
-    <div className="glass-section p-8 text-center text-sm text-muted-foreground">{message}</div>
-  );
-}
-
-function CopyIconButton({ value, title }: { value: string; title: string }) {
+function CopyIconButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const handle = async () => {
     try {
@@ -688,14 +622,15 @@ function CopyIconButton({ value, title }: { value: string; title: string }) {
     }
   };
   return (
-    <button
-      type="button"
-      onClick={handle}
-      title={title}
-      aria-label={title}
-      className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground transition-colors"
-    >
-      <Copy className={copied ? "h-3 w-3 text-primary" : "h-3 w-3"} />
-    </button>
+    <Tooltip label={label}>
+      <button
+        type="button"
+        onClick={handle}
+        aria-label={label}
+        className="hig-focus-ring hig-hover-transition inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
+      >
+        <Copy className={copied ? "h-3 w-3 text-primary" : "h-3 w-3"} />
+      </button>
+    </Tooltip>
   );
 }

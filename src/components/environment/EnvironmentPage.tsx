@@ -1,5 +1,8 @@
 import { useState, useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { KeyRound } from "lucide-react";
 import { useEnvProfiles } from "../../hooks/useEnvStore";
 import { GlobalProfileSelector } from "./GlobalProfileSelector";
 import { GlobalEnvVarTable } from "./GlobalEnvVarTable";
@@ -18,26 +21,21 @@ export function EnvironmentPage() {
   }, [profiles, activeProfileId]);
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-32">
-        <p className="text-sm text-muted-foreground">Loading...</p>
-      </div>
-    );
+    return <p className="hig-callout text-muted-foreground">Loading…</p>;
   }
 
   if (!profiles || profiles.length === 0) {
     return (
-      <div className="flex items-center justify-center h-32">
-        <p className="text-sm text-muted-foreground">No profiles found.</p>
-      </div>
+      <EmptyState
+        icon={<KeyRound />}
+        title="No environment profiles"
+        description="Create a profile to manage shared environment variables and Infisical integrations."
+      />
     );
   }
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
-
-  if (!activeProfile) {
-    return null;
-  }
+  if (!activeProfile) return null;
 
   const envCount = activeProfile.env_vars.filter((v) => !v.secret && v.enabled).length;
   const secretCount = activeProfile.env_vars.filter((v) => v.secret && v.enabled).length;
@@ -49,33 +47,36 @@ export function EnvironmentPage() {
     return [...keyCounts.values()].filter((c) => c > 1).length;
   })();
 
+  const subtitle = [
+    `${envCount} env vars`,
+    secretCount > 0 && `${secretCount} secrets`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <GlobalProfileSelector
-          profiles={profiles}
-          activeProfileId={activeProfileId}
-          onProfileChange={setActiveProfileId}
-        />
-        <DotenvImport profileId={activeProfile.id} />
-      </div>
-
-      <div className="flex gap-2 text-[10px] text-muted-foreground">
-        <span>{envCount} env vars</span>
-        {secretCount > 0 && <span>· {secretCount} secrets</span>}
-        {conflictCount > 0 && (
-          <Badge variant="outline" className="text-[9px] px-1 bg-amber-500/10 text-amber-400 border-amber-500/20">
-            {conflictCount} conflicts
-          </Badge>
-        )}
-      </div>
-
-      <GlobalEnvVarTable profile={activeProfile} />
-
-      <GlobalInfisicalConfig
-        profileId={activeProfile.id}
-        config={activeProfile.infisical_config}
+    <div className="mx-auto max-w-2xl flex flex-col gap-4">
+      <PageHeader
+        title="Environment"
+        subtitle={subtitle}
+        actions={
+          <>
+            {conflictCount > 0 && (
+              <Badge variant="outline" className="hig-footnote bg-amber-500/10 text-amber-500 border-amber-500/20">
+                {conflictCount} conflicts
+              </Badge>
+            )}
+            <DotenvImport profileId={activeProfile.id} />
+          </>
+        }
       />
+      <GlobalProfileSelector
+        profiles={profiles}
+        activeProfileId={activeProfileId}
+        onProfileChange={setActiveProfileId}
+      />
+      <GlobalEnvVarTable profile={activeProfile} />
+      <GlobalInfisicalConfig profileId={activeProfile.id} config={activeProfile.infisical_config} />
     </div>
   );
 }

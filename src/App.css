@@ -119,6 +119,26 @@
     --status-stopped-bg: rgba(0, 0, 0, 0.04);
     --status-stopped-text: #999;
     --status-stopped-border: rgba(0, 0, 0, 0.08);
+    --status-paused-bg: rgba(234, 179, 8, 0.1);
+    --status-paused-text: #a16207;
+    --status-paused-border: rgba(234, 179, 8, 0.25);
+    --status-paused-glow: 0 0 6px rgba(234, 179, 8, 0.4);
+    --status-info-bg: rgba(0, 113, 227, 0.08);
+    --status-info-text: #0066cc;
+    --status-info-border: rgba(0, 113, 227, 0.2);
+
+    /* HIG chrome metrics */
+    --toolbar-height: 52px;
+    --toolbar-height-compact: 38px;
+    --sidebar-width: 220px;
+    --sidebar-width-min: 180px;
+    --sidebar-width-max: 320px;
+    --inspector-width: 340px;
+    --traffic-light-zone: 78px;
+
+    /* Focus ring (HIG §19.4) */
+    --focus-ring-halo: 0 0 0 3px rgba(0, 113, 227, 0.25);
+    --focus-ring-color: oklch(0.58 0.17 249);
 }
 
 .dark {
@@ -180,6 +200,17 @@
     --status-stopped-bg: rgba(255, 255, 255, 0.08);
     --status-stopped-text: #a0a0a0;
     --status-stopped-border: rgba(255, 255, 255, 0.12);
+    --status-paused-bg: rgba(250, 204, 21, 0.15);
+    --status-paused-text: #facc15;
+    --status-paused-border: rgba(250, 204, 21, 0.25);
+    --status-paused-glow: 0 0 8px rgba(250, 204, 21, 0.35);
+    --status-info-bg: rgba(41, 151, 255, 0.12);
+    --status-info-text: #2997ff;
+    --status-info-border: rgba(41, 151, 255, 0.25);
+
+    /* Focus ring — dark */
+    --focus-ring-halo: 0 0 0 3px rgba(41, 151, 255, 0.3);
+    --focus-ring-color: oklch(0.72 0.15 249);
 }
 
 @layer base {
@@ -414,5 +445,70 @@
 
   .onboarding-dot {
     transition: background-color 0.3s ease, transform 0.3s ease;
+  }
+
+  /* ───────── HIG Dynamic Type (§18.4) ───────── */
+  .hig-large-title { font-family: "SF Pro Display", var(--font-sans); font-size: 26px; font-weight: 600; line-height: 32px; letter-spacing: -0.34px; }
+  .hig-title-1     { font-family: "SF Pro Display", var(--font-sans); font-size: 22px; font-weight: 600; line-height: 26px; letter-spacing: -0.32px; }
+  .hig-title-2     { font-family: "SF Pro Display", var(--font-sans); font-size: 17px; font-weight: 600; line-height: 22px; letter-spacing: -0.2px; }
+  .hig-title-3     { font-family: "SF Pro Display", var(--font-sans); font-size: 15px; font-weight: 600; line-height: 20px; letter-spacing: -0.18px; }
+  .hig-headline    { font-size: 13px; font-weight: 600; line-height: 16px; letter-spacing: -0.08px; }
+  .hig-body        { font-size: 13px; font-weight: 400; line-height: 16px; letter-spacing: -0.08px; }
+  .hig-callout     { font-size: 12px; font-weight: 400; line-height: 15px; letter-spacing: -0.06px; }
+  .hig-subheadline { font-size: 11px; font-weight: 400; line-height: 14px; letter-spacing: 0; }
+  .hig-footnote    { font-size: 10px; font-weight: 400; line-height: 13px; letter-spacing: 0; }
+  .hig-section-header {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  /* ───────── HIG Focus Ring (§19.4) ───────── */
+  .hig-focus-ring:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: 1px;
+    box-shadow: var(--focus-ring-halo);
+  }
+
+  /* ───────── Glass overlay surfaces (menu / popover / HUD) ───────── */
+  .glass-overlay {
+    background: var(--popover);
+    backdrop-filter: var(--glass-blur-heavy);
+    -webkit-backdrop-filter: var(--glass-blur-heavy);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), var(--glass-inset);
+  }
+  .dark .glass-overlay {
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), var(--glass-inset);
+  }
+  .glass-hud {
+    background: var(--glass-bg-active);
+    backdrop-filter: var(--glass-blur-heavy);
+    -webkit-backdrop-filter: var(--glass-blur-heavy);
+    border: 1px solid var(--glass-border-strong);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12), var(--glass-inset);
+  }
+
+  /* ───────── HIG §11.4: Reduce transparency fallback ───────── */
+  @media (prefers-reduced-transparency: reduce) {
+    .glass-overlay,
+    .glass-hud {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  /* ───────── HIG §21: Motion ───────── */
+  .hig-hover-transition { transition: background 120ms ease-out, color 120ms ease-out, opacity 120ms ease-out; }
+  .hig-sheet-transition { transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .hig-sheet-transition { transition: opacity 100ms linear; }
+  }
+
+  /* ───────── Scrollable content offsets for unified toolbar ───────── */
+  .hig-app-content {
+    padding-top: var(--toolbar-height);
   }
 }

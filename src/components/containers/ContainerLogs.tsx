@@ -267,36 +267,41 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
           <button
             type="button"
             onClick={handleJumpToLatest}
-            className="absolute right-4 bottom-16 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg hover:brightness-110 transition"
+            aria-label={`Jump to ${pendingNewLines} new ${pendingNewLines === 1 ? "line" : "lines"}`}
+            className="hig-focus-ring hig-hover-transition absolute bottom-16 right-4 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 hig-footnote font-medium text-primary-foreground shadow-lg hover:brightness-110"
           >
             <ArrowDown className="h-3 w-3" />
             {pendingNewLines} new {pendingNewLines === 1 ? "line" : "lines"}
           </button>
         )}
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-white/10 bg-black/70 px-3 py-1.5 text-[11px] text-white/70 backdrop-blur">
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-white/10 bg-black/70 px-3 py-1.5 hig-footnote text-white/70 backdrop-blur">
           <div className="flex items-center gap-2.5">
             <span
+              aria-live="polite"
+              title={effectiveFollow ? "Auto-scrolling with new lines" : "Paused — scroll to bottom to resume"}
               className={
                 effectiveFollow
-                  ? "inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-300"
+                  ? "inline-flex items-center gap-1.5 rounded-full border border-[var(--status-running-border)] bg-[var(--status-running-bg)] px-2 py-0.5 font-medium text-[var(--status-running-text)]"
                   : "inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 font-medium text-white/60"
               }
-              title={effectiveFollow ? "Auto-scrolling with new lines" : "Paused — scroll to bottom to resume"}
             >
               <span
-                className={
-                  effectiveFollow
-                    ? "h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#4ade80]"
-                    : "h-1.5 w-1.5 rounded-full bg-white/40"
-                }
+                aria-hidden
+                className="h-1.5 w-1.5 rounded-full"
+                style={{
+                  background: effectiveFollow
+                    ? "var(--status-running-text)"
+                    : "rgba(255,255,255,0.4)",
+                  boxShadow: effectiveFollow ? "var(--status-running-glow)" : undefined,
+                }}
               />
               {effectiveFollow ? "Following" : "Paused"}
             </span>
-            <span className="text-white/30">·</span>
+            <span aria-hidden className="text-white/30">·</span>
             <span className="tabular-nums">{visibleLogs.length.toLocaleString()} lines</span>
             {errorCount > 0 && (
               <>
-                <span className="text-white/30">·</span>
+                <span aria-hidden className="text-white/30">·</span>
                 <span className="tabular-nums text-rose-300">{errorCount.toLocaleString()} errors</span>
               </>
             )}

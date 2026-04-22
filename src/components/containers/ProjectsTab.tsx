@@ -4,8 +4,10 @@ import { ProjectCard } from "./ProjectCard";
 import { AddProjectWizard } from "./AddProjectWizard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-import { Plus, Search } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Plus, Search, FolderKanban } from "lucide-react";
 import type { Project } from "../../types";
 
 interface ProjectsTabProps {
@@ -54,14 +56,13 @@ export function ProjectsTab({ onSelectProject }: ProjectsTabProps) {
         const hay = `${p.name} ${p.workspace_path} ${p.services.map((s) => s.name).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      // Mutually exclusive: "running" includes partial (anything alive), "stopped" = nothing alive.
       if (filter === "running") return projectHasRunning(p);
       if (filter === "stopped") return !projectHasRunning(p);
       return true;
     });
   }, [projects, query, filter]);
 
-  const rollupText =
+  const subtitle =
     rollupCounts.total === 0
       ? "No projects yet"
       : [
@@ -74,63 +75,44 @@ export function ProjectsTab({ onSelectProject }: ProjectsTabProps) {
           .join(" · ");
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[22px] font-semibold leading-tight tracking-tight">Projects</h1>
-          <p className="mt-1 text-xs text-muted-foreground">{rollupText}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex h-8 items-center gap-1.5 rounded-lg bg-black/[0.04] px-2.5 dark:bg-white/[0.06]">
-            <Search className="h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search projects"
-              className="h-6 w-44 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/70"
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Projects"
+        subtitle={subtitle}
+        actions={
+          <>
+            <div className="flex h-7 items-center gap-1.5 rounded-lg border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2.5">
+              <Search className="h-3 w-3 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search projects"
+                className="h-5 w-40 border-0 bg-transparent px-0 hig-callout shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/70"
+              />
+            </div>
+            <SegmentedControl
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="Filter projects"
+              options={[
+                { value: "all", label: "All" },
+                { value: "running", label: "Running" },
+                { value: "stopped", label: "Stopped" },
+              ]}
             />
-          </div>
-          <div className="flex h-8 rounded-lg bg-black/[0.05] p-0.5 dark:bg-white/[0.06]">
-            {(
-              [
-                ["all", "All"],
-                ["running", "Running"],
-                ["stopped", "Stopped"],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setFilter(v)}
-                className={cn(
-                  "rounded-md px-3 text-[11.5px] font-medium transition-colors",
-                  filter === v
-                    ? "bg-background text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),0_0_0_0.5px_rgba(0,0,0,0.08)]"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <Button size="sm" onClick={() => setShowWizard(true)}>
-            <Plus className="mr-1 h-4 w-4" />
-            New
-          </Button>
-        </div>
-      </div>
+            <Button size="sm" onClick={() => setShowWizard(true)}>
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              New
+            </Button>
+          </>
+        }
+      />
 
       {showWizard && <AddProjectWizard onClose={() => setShowWizard(false)} />}
 
-      {isLoading && (
-        <p className="text-sm text-muted-foreground">Loading projects...</p>
-      )}
-      {error && (
-        <p className="text-sm text-destructive">Failed to load projects.</p>
-      )}
+      {isLoading && <p className="hig-callout text-muted-foreground">Loading projects…</p>}
+      {error && <p className="hig-callout text-destructive">Failed to load projects.</p>}
 
-      {/* Card grid: 2 columns on xl, 1 column otherwise */}
       <div className="grid gap-3 xl:grid-cols-2">
         {filtered.map((project) => (
           <ProjectCard
@@ -142,21 +124,20 @@ export function ProjectsTab({ onSelectProject }: ProjectsTabProps) {
       </div>
 
       {projects && projects.length === 0 && !isLoading && !showWizard && (
-        <div className="glass-panel rounded-lg p-8 text-center">
-          <p className="mb-2 text-sm text-muted-foreground">
-            No projects registered yet.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Add a project folder with a Dockerfile to get started.
-          </p>
-        </div>
+        <EmptyState
+          icon={<FolderKanban />}
+          title="No projects registered"
+          description="Add a project folder with a Dockerfile to start managing services from one place."
+          action={
+            <Button size="sm" onClick={() => setShowWizard(true)}>
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              New project
+            </Button>
+          }
+        />
       )}
       {projects && projects.length > 0 && filtered.length === 0 && (
-        <div className="glass-panel rounded-lg p-6 text-center">
-          <p className="text-xs text-muted-foreground">
-            No projects match this filter.
-          </p>
-        </div>
+        <EmptyState title="No projects match this filter" />
       )}
     </div>
   );

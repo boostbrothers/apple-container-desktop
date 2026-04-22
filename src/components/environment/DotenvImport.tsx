@@ -26,11 +26,10 @@ export function DotenvImport({ profileId }: DotenvImportProps) {
     <Button
       variant="outline"
       size="sm"
-      className="h-7 text-xs"
       onClick={handleImport}
       disabled={importDotenv.isPending}
     >
-      <FileText className="h-3.5 w-3.5 mr-1" />
+      <FileText className="mr-1 h-3.5 w-3.5" />
       Import .env
     </Button>
   );

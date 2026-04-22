@@ -211,21 +211,19 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
           </Button>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-[18px] font-semibold leading-tight tracking-tight truncate">
-                {project.name}
-              </h1>
-              <Badge variant="outline" className="text-xs shrink-0">
+              <h1 className="hig-title-2 truncate">{project.name}</h1>
+              <Badge variant="outline" className="shrink-0 hig-footnote">
                 {typeLabel}
               </Badge>
               {project.status === "running" && (
                 <Badge
                   variant="default"
-                  className="text-xs shrink-0 bg-[var(--status-running-bg)] text-[var(--status-running-text)] border border-[var(--status-running-border)]"
+                  className="shrink-0 hig-footnote border border-[var(--status-running-border)] bg-[var(--status-running-bg)] text-[var(--status-running-text)]"
                 >
                   Running
                 </Badge>
               )}
-              <span className="hidden shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground md:flex">
+              <span className="hidden shrink-0 items-center gap-1 hig-footnote text-muted-foreground md:flex">
                 <span className="font-mono tabular-nums text-foreground">
                   {servicesRollup.running}/{servicesRollup.total}
                 </span>
@@ -239,7 +237,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               </span>
             </div>
             <div className="mt-0.5 flex items-center gap-1 min-w-0">
-              <span className="truncate font-mono text-[11px] text-muted-foreground" title={composePath}>
+              <span className="truncate font-mono hig-footnote text-muted-foreground" title={composePath}>
                 {composePath}
               </span>
               <Button
@@ -304,31 +302,46 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
         <div className="sticky top-[52px] z-10 -mx-4 px-4 py-1.5 glass-panel border-b border-[var(--glass-border)] flex items-center gap-1 overflow-x-auto">
           {project.services.map((svc) => {
             const svcStatus = project.service_statuses?.find((s) => s.service_id === svc.id);
-            const statusColor =
+            const statusVariant: "running" | "paused" | "stopped" =
               svcStatus?.status === "running"
-                ? "bg-[var(--status-running-text)]"
+                ? "running"
                 : svcStatus?.status === "stopped"
-                  ? "bg-yellow-500"
-                  : "bg-muted-foreground/30";
+                  ? "paused"
+                  : "stopped";
             return (
               <button
                 key={svc.id}
-                className={`shrink-0 px-3 py-1 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                role="tab"
+                aria-selected={activeTab === svc.id}
+                className={`hig-focus-ring hig-hover-transition flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1 hig-body font-medium ${
                   activeTab === svc.id
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
+                    : "text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
                 }`}
                 onClick={() => setActiveTab(svc.id)}
                 title={svc.is_default ? "Default service" : undefined}
               >
-                <div className={`h-1.5 w-1.5 rounded-full ${statusColor}`} />
+                <span
+                  aria-hidden
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    background:
+                      statusVariant === "running"
+                        ? "var(--status-running-text)"
+                        : statusVariant === "paused"
+                          ? "var(--status-paused-text)"
+                          : "rgba(156,163,175,0.4)",
+                    boxShadow:
+                      statusVariant === "running" ? "var(--status-running-glow)" : undefined,
+                  }}
+                />
                 {svc.name}
                 {svc.is_default && (
                   <span
-                    className={`text-[9px] uppercase tracking-wide rounded px-1 py-0.5 ${
+                    className={`rounded px-1 py-0.5 text-[9px] uppercase tracking-wide ${
                       activeTab === svc.id
                         ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-muted/50 text-muted-foreground"
+                        : "bg-[var(--glass-bg)] text-muted-foreground"
                     }`}
                   >
                     default
@@ -338,7 +351,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             );
           })}
           <button
-            className="shrink-0 px-2 py-1 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted/30"
+            className="hig-focus-ring hig-hover-transition shrink-0 rounded-md px-2 py-1 hig-body text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
             onClick={() => {
               const id = crypto.randomUUID();
               addServiceMut.mutate({
@@ -420,7 +433,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               <select
                 value={dnsDomain}
                 onChange={(e) => setDnsDomain(e.target.value)}
-                className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring"
               >
                 <option value="">
                   {dnsList?.default_domain
@@ -443,9 +456,9 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               onChange={(e) => setDnsHostname(e.target.value)}
               className="h-7 text-xs font-mono"
             />
-            <p className="text-[10px] text-muted-foreground">
+            <p className="hig-footnote text-muted-foreground">
               {dnsHostname
-                ? <>Access via <code className="text-[10px]">http://{dnsHostname}.{dnsDomain || dnsList?.default_domain || "container.local"}</code></>
+                ? <>Access via <code className="hig-footnote">http://{dnsHostname}.{dnsDomain || dnsList?.default_domain || "container.local"}</code></>
                 : "Set a hostname to access this project via DNS"}
             </p>
           </div>
@@ -469,11 +482,11 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               <Plus className="h-3 w-3 mr-1" /> Add Network
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Networks created on project start. Services can attach via their own Network setting.
           </p>
           {projectNetworks.length === 0 && (
-            <p className="text-[10px] text-muted-foreground">
+            <p className="hig-footnote text-muted-foreground">
               No shared networks defined.
             </p>
           )}
@@ -496,7 +509,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                   next[i] = { ...net, driver: e.target.value === "bridge" ? null : e.target.value };
                   setProjectNetworks(next);
                 }}
-                className="h-7 text-[10px] bg-transparent border border-[var(--glass-border)] rounded-md px-1 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                className="h-7 hig-footnote bg-transparent border border-[var(--glass-border)] rounded-md px-1 appearance-none cursor-pointer hig-focus-ring"
               >
                 <option value="bridge">bridge</option>
                 <option value="host">host</option>
@@ -529,12 +542,12 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               <Plus className="h-3 w-3 mr-1" /> Add
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Commands run sequentially on the host before container start.
           </p>
           {initCommands.map((cmd, i) => (
             <div key={i} className="flex items-center gap-2">
-              <span className="text-[10px] text-muted-foreground w-4 text-right shrink-0">
+              <span className="hig-footnote text-muted-foreground w-4 text-right shrink-0">
                 {i + 1}.
               </span>
               <Input
@@ -630,7 +643,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
               )}
             </div>
-            <div className="rounded-md bg-black/40 p-2 max-h-64 overflow-y-auto font-mono text-[11px] text-muted-foreground">
+            <div className="rounded-md bg-black/40 p-2 max-h-64 overflow-y-auto font-mono hig-subheadline text-muted-foreground">
               {logs.map((line, i) => (
                 <div key={i}>{line}</div>
               ))}
@@ -654,7 +667,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                   <div key={cid} className="space-y-1.5">
                     <div className="rounded-md bg-muted/20 px-3 py-2 flex items-center gap-2">
                       <div className="h-2 w-2 rounded-full bg-[var(--status-running-text)] shrink-0" />
-                      <code className="text-[11px] font-mono flex-1 truncate">{cid}</code>
+                      <code className="hig-subheadline font-mono flex-1 truncate">{cid}</code>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -667,7 +680,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                       </Button>
                     </div>
                     <div className="flex items-center gap-1.5 pl-4">
-                      <code className="text-[10px] font-mono bg-black/30 px-2 py-1 rounded flex-1 truncate text-muted-foreground">
+                      <code className="hig-footnote font-mono bg-black/30 px-2 py-1 rounded flex-1 truncate text-muted-foreground">
                         {execCmd}
                       </code>
                       <Button
@@ -685,7 +698,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               })}
             </div>
             {openTerminal.isError && (
-              <p className="text-[11px] text-destructive">
+              <p className="hig-subheadline text-destructive">
                 {openTerminal.error instanceof Error ? openTerminal.error.message : "Failed to open terminal. Check Settings > Terminal."}
               </p>
             )}
@@ -807,7 +820,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
           )}
         </div>
         <Input value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-xs font-mono" />
-        <p className="text-[10px] text-muted-foreground">
+        <p className="hig-footnote text-muted-foreground">
           {service.is_default
             ? "This is the project's default service. It cannot be removed, but the name is yours to change."
             : "This name is used as the container name."}
@@ -818,7 +831,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
       {project.services.length > 1 && (
         <div className="glass-panel rounded-lg p-4 space-y-3">
           <h3 className="text-sm font-semibold">Depends On</h3>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Services that must start before this one.
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -829,7 +842,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
                 return (
                   <button
                     key={s.id}
-                    className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                    className={`px-2 py-0.5 rounded hig-footnote font-medium border transition-colors ${
                       isSelected
                         ? "bg-primary text-primary-foreground border-primary"
                         : "bg-muted/30 text-muted-foreground border-[var(--glass-border)] hover:border-primary/50"
@@ -856,9 +869,31 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
           <ImageIcon className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">Image Source</h3>
         </div>
-        <div className="flex gap-1">
-          <button className={`flex-1 text-xs px-2 py-1 rounded border transition-colors ${imageSource === "dockerfile" ? "bg-primary text-primary-foreground border-primary" : "bg-muted/30 border-[var(--glass-border)]"}`} onClick={() => setImageSource("dockerfile")}>Dockerfile</button>
-          <button className={`flex-1 text-xs px-2 py-1 rounded border transition-colors ${imageSource === "image" ? "bg-primary text-primary-foreground border-primary" : "bg-muted/30 border-[var(--glass-border)]"}`} onClick={() => setImageSource("image")}>Image</button>
+        <div className="flex gap-1" role="tablist" aria-label="Image source">
+          <button
+            role="tab"
+            aria-selected={imageSource === "dockerfile"}
+            className={`hig-focus-ring hig-hover-transition flex-1 rounded border px-2 py-1 hig-body ${
+              imageSource === "dockerfile"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-[var(--glass-border)] bg-[var(--glass-bg)] text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
+            }`}
+            onClick={() => setImageSource("dockerfile")}
+          >
+            Dockerfile
+          </button>
+          <button
+            role="tab"
+            aria-selected={imageSource === "image"}
+            className={`hig-focus-ring hig-hover-transition flex-1 rounded border px-2 py-1 hig-body ${
+              imageSource === "image"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-[var(--glass-border)] bg-[var(--glass-bg)] text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
+            }`}
+            onClick={() => setImageSource("image")}
+          >
+            Image
+          </button>
         </div>
         {imageSource === "dockerfile" ? (
           <Input placeholder="Dockerfile (inherit from project)" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} className="h-7 text-xs font-mono" />
@@ -880,7 +915,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
               <select
                 value={networkList.includes(network) || network === "" ? network : "__missing__"}
                 onChange={(e) => { if (e.target.value !== "__missing__") setNetwork(e.target.value); }}
-                className={`w-full h-7 text-xs font-mono bg-transparent border rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary ${
+                className={`w-full h-7 text-xs font-mono bg-transparent border rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring ${
                   networkMissing ? "border-amber-500 text-amber-400" : "border-[var(--glass-border)]"
                 }`}
               >
@@ -896,12 +931,12 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
             </div>
             {networkMissing && (
               <div className="flex items-center gap-2 rounded-md bg-amber-500/10 border border-amber-500/30 px-3 py-2">
-                <p className="text-[10px] text-amber-200/90 flex-1">
+                <p className="hig-footnote text-amber-200/90 flex-1">
                   Network <code className="font-mono font-semibold">{network}</code> does not exist. Create it or select another.
                 </p>
                 <Button
                   size="sm"
-                  className="h-6 text-[10px] shrink-0 bg-amber-600 hover:bg-amber-500 text-white"
+                  className="h-6 hig-footnote shrink-0 bg-amber-600 hover:bg-amber-500 text-white"
                   onClick={() => onCreateNetwork(network, () => {})}
                 >
                   <Plus className="h-3 w-3 mr-1" /> Create
@@ -924,7 +959,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setPorts(ports.filter((_, j) => j !== i))} disabled={ports.length <= 1}><Trash2 className="h-3 w-3" /></Button>
           </div>
         ))}
-        <p className="text-[10px] text-muted-foreground">host:container (e.g. 3000:3000)</p>
+        <p className="hig-footnote text-muted-foreground">host:container (e.g. 3000:3000)</p>
       </div>
 
       {/* Volumes (shared + per-service mounts) */}
@@ -949,11 +984,11 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
               <Plus className="h-3 w-3 mr-1" /> Add
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Project-wide named volumes created on start. Visible from every service tab.
           </p>
           {namedVolumes.length === 0 && (
-            <p className="text-[10px] text-muted-foreground">No shared volumes defined.</p>
+            <p className="hig-footnote text-muted-foreground">No shared volumes defined.</p>
           )}
           {namedVolumes.map((vol, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -1000,7 +1035,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
             </Button>
           </div>
           {volumes.length === 0 && (
-            <p className="text-[10px] text-muted-foreground">No mounts configured for this service.</p>
+            <p className="hig-footnote text-muted-foreground">No mounts configured for this service.</p>
           )}
           {volumes.map((vol, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -1011,7 +1046,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
                   next[i] = { ...vol, mount_type: e.target.value as "bind" | "volume" };
                   setVolumes(next);
                 }}
-                className="h-7 text-[10px] bg-transparent border border-[var(--glass-border)] rounded-md px-1"
+                className="h-7 hig-footnote bg-transparent border border-[var(--glass-border)] rounded-md px-1"
               >
                 <option value="bind">Bind</option>
                 <option value="volume">Volume</option>
@@ -1025,7 +1060,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
                       next[i] = { ...vol, source: e.target.value };
                       setVolumes(next);
                     }}
-                    className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                    className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring"
                   >
                     <option value="">Select volume...</option>
                     {namedVolumes
@@ -1059,7 +1094,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
                   className="h-7 text-xs font-mono flex-1"
                 />
               )}
-              <span className="text-[10px] text-muted-foreground shrink-0">→</span>
+              <span className="hig-footnote text-muted-foreground shrink-0">→</span>
               <Input
                 placeholder="target (container path)"
                 value={vol.target}
@@ -1098,7 +1133,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
             onChange={(e) => setWorkingDir(e.target.value)}
             className="h-7 text-xs font-mono"
           />
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Passed as <code>-w</code> to container run.
           </p>
         </div>
@@ -1110,7 +1145,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
             <Bug className="h-4 w-4 text-muted-foreground" />
             <div>
               <span className="text-sm">Remote Debug</span>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="hig-subheadline text-muted-foreground">
                 Expose a debug port for remote debugging tools.
               </p>
             </div>
@@ -1157,7 +1192,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
           <h3 className="text-sm font-semibold">Restart Policy</h3>
         </div>
         <div className="relative">
-          <select value={restart} onChange={(e) => setRestart(e.target.value)} className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary">
+          <select value={restart} onChange={(e) => setRestart(e.target.value)} className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring">
             <option value="no">no (default)</option>
             <option value="always">always</option>
             <option value="on-failure">on-failure</option>
@@ -1165,7 +1200,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
         </div>
-        <p className="text-[10px] text-muted-foreground">Container restart behavior when it exits.</p>
+        <p className="hig-footnote text-muted-foreground">Container restart behavior when it exits.</p>
       </div>
 
       {/* Resource Limits */}
@@ -1203,11 +1238,11 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
               <Plus className="h-3 w-3 mr-1" /> Add
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">
+          <p className="hig-footnote text-muted-foreground">
             Inline variables override matching keys from the global profile.
           </p>
           {envVars.length === 0 && (
-            <p className="text-[10px] text-muted-foreground">No inline variables defined.</p>
+            <p className="hig-footnote text-muted-foreground">No inline variables defined.</p>
           )}
           {envVars.map((v, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -1250,7 +1285,7 @@ function ServiceTabContent({ project, serviceId, onUpdate, onRemove, onOpenTermi
           <h3 className="text-sm font-semibold">Running Container</h3>
           <div className="flex items-center gap-2 rounded bg-muted/20 px-3 py-2">
             <div className="h-2 w-2 rounded-full bg-[var(--status-running-text)]" />
-            <code className="text-[11px] font-mono flex-1 truncate">{svcStatus.container_id}</code>
+            <code className="hig-subheadline font-mono flex-1 truncate">{svcStatus.container_id}</code>
             <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => onOpenTerminal(svcStatus.container_id!)}><SquareTerminal className="h-3.5 w-3.5" /></Button>
           </div>
         </div>
