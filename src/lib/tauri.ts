@@ -15,6 +15,7 @@ export const api = {
   containerRestart: (id: string) => invoke<void>("container_restart", { id }),
   containerRemove: (id: string) => invoke<void>("container_remove", { id }),
   streamContainerLogs: (id: string) => invoke<void>("stream_container_logs", { id }),
+  stopContainerLogs: (id: string) => invoke<void>("stop_container_logs", { id }),
   pruneContainers: () => invoke<string>("prune_containers"),
   runContainer: (params: { image: string; name?: string; ports?: string; envVars?: string[]; cpus?: string; memory?: string }) =>
     invoke<string>("run_container", params),

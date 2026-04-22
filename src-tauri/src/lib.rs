@@ -25,6 +25,7 @@ pub fn run() {
             commands::container::container_restart,
             commands::container::container_remove,
             commands::container::stream_container_logs,
+            commands::container::stop_container_logs,
             commands::container::prune_containers,
             commands::container::run_container,
             commands::container::container_inspect,
