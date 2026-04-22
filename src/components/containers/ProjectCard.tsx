@@ -23,6 +23,7 @@ import {
 } from "../../hooks/useProjects";
 import { useDnsList } from "../../hooks/useDns";
 import { useSwitchProfile } from "../../hooks/useEnvSecrets";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 
 interface ProjectCardProps {
@@ -139,6 +140,8 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
     : null;
   const validDomain = domainUrl && !domainUrl.endsWith(".");
 
+  const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
+
   // Overflow menu (portal-based to avoid clipping inside the card surface)
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -207,11 +210,7 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
   };
 
   const handleRemoveConfirm = () => {
-    const running = project.status === "running";
-    const message = running
-      ? `Remove project "${project.name}"?\n\nContainers will be stopped and removed. Files on disk are kept.`
-      : `Remove project "${project.name}"?\n\nFiles on disk are kept. You can re-add this folder later.`;
-    if (window.confirm(message)) handleRemove();
+    setRemoveDialogOpen(true);
   };
 
   const handleReveal = (e?: React.MouseEvent) => {
@@ -505,6 +504,24 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
           </div>,
           document.body,
         )}
+
+      <AlertDialog
+        open={removeDialogOpen}
+        onOpenChange={setRemoveDialogOpen}
+        title={`Remove project "${project.name}"?`}
+        description={
+          project.status === "running"
+            ? "Containers will be stopped and removed. Files on disk are kept."
+            : "Files on disk are kept. You can re-add this folder later."
+        }
+        confirmLabel="Remove"
+        destructive
+        confirming={remove.isPending}
+        onConfirm={() => {
+          setRemoveDialogOpen(false);
+          handleRemove();
+        }}
+      />
     </div>
   );
 }
