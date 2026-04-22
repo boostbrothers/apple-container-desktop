@@ -49,11 +49,21 @@ import { useDnsList } from "../../hooks/useDns";
 import { EnvironmentTab } from "../env/EnvironmentTab";
 import { EnvBindingSelector } from "../environment/EnvBindingSelector";
 import { CpuSlider, MemorySlider } from "@/components/ui/resource-slider";
+import { FormSection } from "@/components/ui/form-section";
 import { useHostInfo } from "@/hooks/useResourceSettings";
 
 interface ProjectDetailProps {
   project: Project;
   onBack: () => void;
+}
+
+function SectionTitle({ icon, label }: { icon?: React.ReactNode; label: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      {icon}
+      <span>{label}</span>
+    </span>
+  );
 }
 
 export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
@@ -424,55 +434,47 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
       {/* Config sections */}
       <div className="grid gap-4 [&>*]:min-w-0">
         {/* ─── Project-wide shared settings ────────────────────────────── */}
-        {/* DNS Domain */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Globe className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">DNS Domain</h3>
+        <FormSection
+          title={<SectionTitle icon={<Globe className="h-4 w-4 text-muted-foreground" />} label="DNS Domain" />}
+          description={
+            dnsHostname
+              ? <>Access via <code className="hig-footnote">http://{dnsHostname}.{dnsDomain || dnsList?.default_domain || "container.local"}</code></>
+              : "Set a hostname to access this project via DNS"
+          }
+        >
+          <div className="relative">
+            <select
+              value={dnsDomain}
+              onChange={(e) => setDnsDomain(e.target.value)}
+              className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring"
+            >
+              <option value="">
+                {dnsList?.default_domain
+                  ? `Default (${dnsList.default_domain})`
+                  : "Default"}
+              </option>
+              {dnsList?.domains
+                .filter((d) => d !== dnsList.default_domain)
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+            </select>
+            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
-          <div className="space-y-2">
-            <div className="relative">
-              <select
-                value={dnsDomain}
-                onChange={(e) => setDnsDomain(e.target.value)}
-                className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring"
-              >
-                <option value="">
-                  {dnsList?.default_domain
-                    ? `Default (${dnsList.default_domain})`
-                    : "Default"}
-                </option>
-                {dnsList?.domains
-                  .filter((d) => d !== dnsList.default_domain)
-                  .map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-              </select>
-              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-            </div>
-            <Input
-              placeholder="e.g. my-app"
-              value={dnsHostname}
-              onChange={(e) => setDnsHostname(e.target.value)}
-              className="h-7 text-xs font-mono"
-            />
-            <p className="hig-footnote text-muted-foreground">
-              {dnsHostname
-                ? <>Access via <code className="hig-footnote">http://{dnsHostname}.{dnsDomain || dnsList?.default_domain || "container.local"}</code></>
-                : "Set a hostname to access this project via DNS"}
-            </p>
-          </div>
-        </div>
+          <Input
+            placeholder="e.g. my-app"
+            value={dnsHostname}
+            onChange={(e) => setDnsHostname(e.target.value)}
+            className="h-7 text-xs font-mono"
+          />
+        </FormSection>
 
-        {/* Project Networks (shared resources) */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Network className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Shared Networks</h3>
-            </div>
+        <FormSection
+          title={<SectionTitle icon={<Network className="h-4 w-4 text-muted-foreground" />} label="Shared Networks" />}
+          description="Networks created on project start. Services can attach via their own Network setting."
+          aside={
             <Button
               variant="ghost"
               size="sm"
@@ -483,10 +485,8 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             >
               <Plus className="h-3 w-3 mr-1" /> Add Network
             </Button>
-          </div>
-          <p className="hig-footnote text-muted-foreground">
-            Networks created on project start. Services can attach via their own Network setting.
-          </p>
+          }
+        >
           {projectNetworks.length === 0 && (
             <p className="hig-footnote text-muted-foreground">
               No shared networks defined.
@@ -526,15 +526,12 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               </Button>
             </div>
           ))}
-        </div>
+        </FormSection>
 
-        {/* Initialize Commands */}
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Initialize Commands</h3>
-            </div>
+        <FormSection
+          title={<SectionTitle icon={<Terminal className="h-4 w-4 text-muted-foreground" />} label="Initialize Commands" />}
+          description="Commands run sequentially on the host before container start."
+          aside={
             <Button
               variant="ghost"
               size="sm"
@@ -543,10 +540,8 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             >
               <Plus className="h-3 w-3 mr-1" /> Add
             </Button>
-          </div>
-          <p className="hig-footnote text-muted-foreground">
-            Commands run sequentially on the host before container start.
-          </p>
+          }
+        >
           {initCommands.map((cmd, i) => (
             <div key={i} className="flex items-center gap-2">
               <span className="hig-footnote text-muted-foreground w-4 text-right shrink-0">
@@ -573,7 +568,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
               </Button>
             </div>
           ))}
-        </div>
+        </FormSection>
 
         {/* ─── Active service configuration ────────────────────────────── */}
         {project.services.find((s) => s.id === activeTab) ? (
@@ -596,11 +591,11 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
             onDirtyChange={setServiceDirty}
           />
         ) : (
-          <div className="glass-panel rounded-lg p-4 text-center">
-            <p className="text-xs text-muted-foreground">
+          <FormSection>
+            <p className="hig-footnote text-center text-muted-foreground">
               No service selected. Click <code className="font-mono">+</code> on the tab bar above to add one.
             </p>
-          </div>
+          </FormSection>
         )}
 
         {/* Save / Rebuild notice */}
@@ -640,13 +635,10 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
 
         {/* Logs */}
         {(isRunning || logs.length > 0) && (
-          <div className="glass-panel rounded-lg p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Build Log</h3>
-              {isRunning && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-              )}
-            </div>
+          <FormSection
+            title="Build Log"
+            aside={isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : undefined}
+          >
             <div className="rounded-md bg-black/40 p-2 max-h-64 overflow-y-auto font-mono hig-subheadline text-muted-foreground">
               {logs.map((line, i) => (
                 <div key={i}>{line}</div>
@@ -657,7 +649,7 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 </div>
               )}
             </div>
-          </div>
+          </FormSection>
         )}
 
       </div>
@@ -805,27 +797,22 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
 
   return (
     <>
-      {/* Service Name */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Tag className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Service Name</h3>
-        </div>
-        <Input value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-xs font-mono" />
-        <p className="hig-footnote text-muted-foreground">
-          {service.is_default
+      <FormSection
+        title={<SectionTitle icon={<Tag className="h-4 w-4 text-muted-foreground" />} label="Service Name" />}
+        description={
+          service.is_default
             ? "This is the project's primary service. It cannot be removed, but the name is yours to change."
-            : "This name is used as the container name."}
-        </p>
-      </div>
+            : "This name is used as the container name."
+        }
+      >
+        <Input value={name} onChange={(e) => setName(e.target.value)} className="h-7 text-xs font-mono" />
+      </FormSection>
 
-      {/* Dependencies */}
       {project.services.length > 1 && (
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Depends On</h3>
-          <p className="hig-footnote text-muted-foreground">
-            Services that must start before this one.
-          </p>
+        <FormSection
+          title="Depends On"
+          description="Services that must start before this one."
+        >
           <div className="flex flex-wrap gap-1.5">
             {project.services
               .filter((s) => s.id !== serviceId)
@@ -852,15 +839,12 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
                 );
               })}
           </div>
-        </div>
+        </FormSection>
       )}
 
-      {/* Image Source */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <ImageIcon className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Image Source</h3>
-        </div>
+      <FormSection
+        title={<SectionTitle icon={<ImageIcon className="h-4 w-4 text-muted-foreground" />} label="Image Source" />}
+      >
         <div className="flex gap-1" role="tablist" aria-label="Image source">
           <button
             role="tab"
@@ -892,17 +876,15 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
         ) : (
           <Input placeholder="e.g. postgres:16, redis:7-alpine" value={imageName} onChange={(e) => setImageName(e.target.value)} className="h-7 text-xs font-mono" />
         )}
-      </div>
+      </FormSection>
 
-      {/* Network */}
       {(() => {
         const networkMissing = network !== "" && !networkList.includes(network);
         return (
-          <div className={`glass-panel rounded-lg p-4 space-y-3 ${networkMissing ? "ring-1 ring-amber-500/50" : ""}`}>
-            <div className="flex items-center gap-2">
-              <Network className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Network</h3>
-            </div>
+          <FormSection
+            title={<SectionTitle icon={<Network className="h-4 w-4 text-muted-foreground" />} label="Network" />}
+            className={networkMissing ? "ring-1 ring-amber-500/50 rounded-xl" : undefined}
+          >
             <div className="relative">
               <select
                 value={networkList.includes(network) || network === "" ? network : "__missing__"}
@@ -935,32 +917,30 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
                 </Button>
               </div>
             )}
-          </div>
+          </FormSection>
         );
       })()}
 
-      {/* Ports */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Ports</h3>
-          <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setPorts([...ports, ""])}><Plus className="h-3 w-3 mr-1" /> Add</Button>
-        </div>
+      <FormSection
+        title="Ports"
+        description="host:container (e.g. 3000:3000)"
+        aside={
+          <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setPorts([...ports, ""])}>
+            <Plus className="h-3 w-3 mr-1" /> Add
+          </Button>
+        }
+      >
         {ports.map((port, i) => (
           <div key={i} className="flex items-center gap-2">
             <Input placeholder="8080:8080" value={port} onChange={(e) => { const next = [...ports]; next[i] = e.target.value; setPorts(next); }} className="h-7 text-xs font-mono flex-1" />
             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setPorts(ports.filter((_, j) => j !== i))} disabled={ports.length <= 1}><Trash2 className="h-3 w-3" /></Button>
           </div>
         ))}
-        <p className="hig-footnote text-muted-foreground">host:container (e.g. 3000:3000)</p>
-      </div>
+      </FormSection>
 
-      {/* Volumes (shared + per-service mounts) */}
-      <div className="glass-panel rounded-lg p-4 space-y-4">
-        <div className="flex items-center gap-2">
-          <HardDrive className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Volumes</h3>
-        </div>
-
+      <FormSection
+        title={<SectionTitle icon={<HardDrive className="h-4 w-4 text-muted-foreground" />} label="Volumes" />}
+      >
         {/* Shared Volumes — project-wide named volumes editable from any service tab. */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -1108,15 +1088,11 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
             </div>
           ))}
         </div>
-      </div>
+      </FormSection>
 
-      {/* Runtime */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Eye className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Runtime</h3>
-        </div>
-
+      <FormSection
+        title={<SectionTitle icon={<Eye className="h-4 w-4 text-muted-foreground" />} label="Runtime" />}
+      >
         <div className="space-y-1">
           <label className="text-sm">Working Directory</label>
           <Input
@@ -1166,23 +1142,18 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
             />
           </div>
         )}
-      </div>
+      </FormSection>
 
-      {/* Startup Command */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Terminal className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Startup Command</h3>
-        </div>
+      <FormSection
+        title={<SectionTitle icon={<Terminal className="h-4 w-4 text-muted-foreground" />} label="Startup Command" />}
+      >
         <Input placeholder="Override CMD" value={startupCmd} onChange={(e) => setStartupCmd(e.target.value)} className="h-7 text-xs font-mono" />
-      </div>
+      </FormSection>
 
-      {/* Restart Policy */}
-      <div className="glass-panel rounded-lg p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <RotateCw className="h-4 w-4 text-muted-foreground" />
-          <h3 className="text-sm font-semibold">Restart Policy</h3>
-        </div>
+      <FormSection
+        title={<SectionTitle icon={<RotateCw className="h-4 w-4 text-muted-foreground" />} label="Restart Policy" />}
+        description="Container restart behavior when it exits."
+      >
         <div className="relative">
           <select value={restart} onChange={(e) => setRestart(e.target.value)} className="w-full h-7 text-xs font-mono bg-transparent border border-[var(--glass-border)] rounded-md px-2 pr-7 appearance-none cursor-pointer hig-focus-ring">
             <option value="no">no (default)</option>
@@ -1192,17 +1163,12 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
         </div>
-        <p className="hig-footnote text-muted-foreground">Container restart behavior when it exits.</p>
-      </div>
+      </FormSection>
 
       {/* Resource Limits */}
       <ServiceResourceSliders cpus={cpus} setCpus={setCpus} memory={memory} setMemory={setMemory} />
 
-      {/* Environment */}
-      <div className="glass-panel rounded-lg p-4 space-y-4">
-        <h3 className="text-sm font-semibold">Environment</h3>
-
-        {/* Global profile binding */}
+      <FormSection title="Environment">
         <EnvBindingSelector
           binding={envBinding}
           onBindingChange={setEnvBinding}
@@ -1212,7 +1178,6 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
 
         <div className="border-t border-[var(--glass-border)]" />
 
-        {/* Inline per-service env vars */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold">Inline Variables</h4>
@@ -1269,18 +1234,17 @@ const ServiceTabContent = forwardRef<ServiceTabHandle, ServiceTabContentProps>(f
             </div>
           ))}
         </div>
-      </div>
+      </FormSection>
 
       {/* Container Info */}
       {svcStatus?.container_id && svcStatus.status === "running" && (
-        <div className="glass-panel rounded-lg p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Running Container</h3>
+        <FormSection title="Running Container">
           <div className="flex items-center gap-2 rounded bg-muted/20 px-3 py-2">
             <div className="h-2 w-2 rounded-full bg-[var(--status-running-text)]" />
             <code className="hig-subheadline font-mono flex-1 truncate">{svcStatus.container_id}</code>
             <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => onOpenTerminal(svcStatus.container_id!)}><SquareTerminal className="h-3.5 w-3.5" /></Button>
           </div>
-        </div>
+        </FormSection>
       )}
 
       {/* Remove service — Save now lives in the project header. */}
@@ -1308,15 +1272,13 @@ function ServiceResourceSliders({ cpus, setCpus, memory, setMemory }: {
 }) {
   const { data: hostInfo } = useHostInfo();
   return (
-    <div className="glass-panel rounded-lg p-4 space-y-3">
-      <div className="flex items-center gap-2">
-        <Cpu className="h-4 w-4 text-muted-foreground" />
-        <h3 className="text-sm font-semibold">Resource Limits</h3>
-      </div>
+    <FormSection
+      title={<SectionTitle icon={<Cpu className="h-4 w-4 text-muted-foreground" />} label="Resource Limits" />}
+    >
       <div className="grid grid-cols-2 gap-4">
         <CpuSlider value={cpus} onChange={setCpus} maxCpus={hostInfo?.cpus ?? 16} />
         <MemorySlider value={memory} onChange={setMemory} maxMemoryGiB={hostInfo ? Math.floor(hostInfo.memory_gib) : 64} />
       </div>
-    </div>
+    </FormSection>
   );
 }
