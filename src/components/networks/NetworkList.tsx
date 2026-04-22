@@ -50,7 +50,7 @@ export function NetworkList() {
         <EmptyState
           icon={<NetworkIcon />}
           title="No networks yet"
-          description="Default networks (bridge / host / none) are managed by Apple Container."
+          description="The built-in `default` vmnet network is managed by Apple Container."
         />
       )}
     </div>

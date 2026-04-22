@@ -5,17 +5,12 @@ import { useCreateNetwork } from "../../hooks/useNetworks";
 
 export function NetworkCreate() {
   const [name, setName] = useState("");
-  const [driver, setDriver] = useState("");
   const create = useCreateNetwork();
 
   const handleCreate = () => {
     if (!name.trim()) return;
-    create.mutate({
-      name: name.trim(),
-      driver: driver.trim() || undefined,
-    });
+    create.mutate({ name: name.trim() });
     setName("");
-    setDriver("");
   };
 
   return (
@@ -26,13 +21,6 @@ export function NetworkCreate() {
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && handleCreate()}
         className="max-w-xs"
-      />
-      <Input
-        placeholder="Driver (default: bridge)"
-        value={driver}
-        onChange={(e) => setDriver(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-        className="w-44"
       />
       <Button onClick={handleCreate} disabled={create.isPending || !name.trim()}>
         {create.isPending ? "Creating..." : "Create"}

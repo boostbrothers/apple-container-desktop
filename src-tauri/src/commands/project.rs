@@ -732,20 +732,13 @@ pub async fn project_up(app: AppHandle, id: String) -> Result<(), String> {
         }
     }
 
-    // Create compose-level networks
+    // Create compose-level networks.
+    // Apple Container's `network create` does not accept --driver; the
+    // `driver` field on ProjectNetwork is preserved only for compose YAML
+    // import/export roundtrip and is intentionally not forwarded.
     for net in &project.project_networks {
         let _ = app.emit(&event_name, format!("Creating network: {}", net.name));
-        let mut args = vec!["network", "create"];
-        let driver_val;
-        if let Some(ref d) = net.driver {
-            if !d.is_empty() && d != "bridge" {
-                driver_val = d.clone();
-                args.push("--driver");
-                args.push(&driver_val);
-            }
-        }
-        args.push(&net.name);
-        let _ = CliExecutor::run(container_cmd(), &args).await;
+        let _ = CliExecutor::run(container_cmd(), &["network", "create", &net.name]).await;
     }
 
     // Create compose-level volumes

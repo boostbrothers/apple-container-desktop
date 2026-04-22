@@ -10,7 +10,7 @@ interface NetworkRowProps {
   compact?: boolean;
 }
 
-const DEFAULT_NETWORKS = ["bridge", "host", "none"];
+const DEFAULT_NETWORKS = ["default"];
 
 export function NetworkRow({ network, compact }: NetworkRowProps) {
   const remove = useRemoveNetwork();

@@ -42,7 +42,7 @@ export const api = {
 
   // Networks
   listNetworks: () => invoke<Network[]>("list_networks"),
-  createNetwork: (params: { name: string; driver?: string }) => invoke<string>("create_network", params),
+  createNetwork: (params: { name: string }) => invoke<string>("create_network", params),
   removeNetwork: (id: string) => invoke<void>("remove_network", { id }),
   pruneNetworks: () => invoke<string>("prune_networks"),
 

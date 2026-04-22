@@ -15,18 +15,10 @@ pub async fn list_networks() -> Result<Vec<Network>, String> {
 }
 
 #[tauri::command]
-pub async fn create_network(name: String, driver: Option<String>) -> Result<String, String> {
-    let mut args = vec!["network", "create"];
-    let driver_val;
-    if let Some(ref d) = driver {
-        if !d.is_empty() && d != "bridge" {
-            driver_val = d.clone();
-            args.push("--driver");
-            args.push(&driver_val);
-        }
-    }
-    args.push(&name);
-    CliExecutor::run(container_cmd(), &args).await
+pub async fn create_network(name: String) -> Result<String, String> {
+    // Apple Container's `network create` does not accept a --driver flag.
+    // Networks are always vmnet-backed; the CLI rejects unknown options.
+    CliExecutor::run(container_cmd(), &["network", "create", &name]).await
 }
 
 #[tauri::command]

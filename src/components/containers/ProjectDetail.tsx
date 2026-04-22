@@ -504,18 +504,6 @@ export function ProjectDetail({ project, onBack }: ProjectDetailProps) {
                 }}
                 className="h-7 text-xs font-mono flex-1"
               />
-              <select
-                value={net.driver || "bridge"}
-                onChange={(e) => {
-                  const next = [...projectNetworks];
-                  next[i] = { ...net, driver: e.target.value === "bridge" ? null : e.target.value };
-                  setProjectNetworks(next);
-                }}
-                className="h-7 hig-footnote bg-transparent border border-[var(--glass-border)] rounded-md px-1 appearance-none cursor-pointer hig-focus-ring"
-              >
-                <option value="bridge">bridge</option>
-                <option value="host">host</option>
-              </select>
               <Button
                 variant="ghost"
                 size="icon"
