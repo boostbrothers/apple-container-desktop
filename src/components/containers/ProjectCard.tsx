@@ -254,12 +254,6 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
                 </button>
               </>
             )}
-            {project.watch_mode && (
-              <>
-                <span className="text-muted-foreground/40">·</span>
-                <span>watch</span>
-              </>
-            )}
             {project.remote_debug && (
               <>
                 <span className="text-muted-foreground/40">·</span>
