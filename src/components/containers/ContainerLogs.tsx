@@ -8,7 +8,6 @@ import { LogToolbar } from "./LogToolbar";
 import { ContainerHeader } from "./ContainerHeader";
 import { pushBounded } from "@/lib/log-buffer";
 import { copyLogs, exportLogs } from "@/lib/log-export";
-import { parseLogLine, type LogLevel } from "@/lib/log-parse";
 
 interface ContainerLogsProps {
   containerId: string;
@@ -21,23 +20,9 @@ export interface LogEntry {
   id: number;
   text: string;
   plainText: string;
-  timestamp?: string;
-  level?: LogLevel;
-  message: string;
 }
 
-export type LogLevelFilter = Record<LogLevel | "other", boolean>;
-
 const MAX_LINES = 5000;
-
-const DEFAULT_LEVEL_FILTER: LogLevelFilter = {
-  info: true,
-  warn: true,
-  error: true,
-  debug: true,
-  trace: true,
-  other: true,
-};
 
 export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateToProject }: ContainerLogsProps) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -45,9 +30,7 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>(DEFAULT_LEVEL_FILTER);
   const [wrap, setWrap] = useState(true);
-  const [showTimestamps, setShowTimestamps] = useState(true);
   const [following, setFollowing] = useState(true);
   const [pendingNewLines, setPendingNewLines] = useState(0);
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
@@ -66,14 +49,10 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
       const fn = await listen<string>(`container-log-${containerId}`, (event) => {
         const text = event.payload;
         const plainText = Anser.ansiToText(text);
-        const parsed = parseLogLine(plainText);
         const entry: LogEntry = {
           id: nextId.current++,
           text,
           plainText,
-          timestamp: parsed.timestamp,
-          level: parsed.level,
-          message: parsed.message,
         };
         setLogs((prev) => pushBounded(prev, entry, MAX_LINES));
       });
@@ -99,18 +78,9 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
 
   const visibleLogs = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return logs.filter((l) => {
-      const levelKey: keyof LogLevelFilter = l.level ?? "other";
-      if (!levelFilter[levelKey]) return false;
-      if (needle && !l.plainText.toLowerCase().includes(needle)) return false;
-      return true;
-    });
-  }, [logs, filter, levelFilter]);
-
-  const errorCount = useMemo(
-    () => visibleLogs.reduce((n, l) => (l.level === "error" ? n + 1 : n), 0),
-    [visibleLogs]
-  );
+    if (!needle) return logs;
+    return logs.filter((l) => l.plainText.toLowerCase().includes(needle));
+  }, [logs, filter]);
 
   const matches = useMemo(() => {
     if (!searchOpen || !searchQuery) return [] as number[];
@@ -195,10 +165,6 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
     setActiveIndex((prev) => (prev - 1 + matches.length) % matches.length);
   }, [matches.length]);
 
-  const handleLevelToggle = useCallback((level: keyof LogLevelFilter) => {
-    setLevelFilter((prev) => ({ ...prev, [level]: !prev[level] }));
-  }, []);
-
   const handleCopy = useCallback(async () => {
     await copyLogs(visibleLogs);
   }, [visibleLogs]);
@@ -227,12 +193,8 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
           onFilterChange={setFilter}
           showingCount={visibleLogs.length}
           totalCount={logs.length}
-          levelFilter={levelFilter}
-          onLevelToggle={handleLevelToggle}
           wrap={wrap}
           onWrapChange={setWrap}
-          showTimestamps={showTimestamps}
-          onShowTimestampsChange={setShowTimestamps}
           searchOpen={searchOpen}
           onSearchToggle={handleSearchToggle}
           searchQuery={searchQuery}
@@ -260,7 +222,6 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
             activeMatchId={activeMatchId}
             bottomRef={bottomRef}
             wrap={wrap}
-            showTimestamps={showTimestamps}
           />
         </div>
         {!effectiveFollow && pendingNewLines > 0 && (
@@ -299,12 +260,6 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
             </span>
             <span aria-hidden className="text-white/30">·</span>
             <span className="tabular-nums">{visibleLogs.length.toLocaleString()} lines</span>
-            {errorCount > 0 && (
-              <>
-                <span aria-hidden className="text-white/30">·</span>
-                <span className="tabular-nums text-rose-300">{errorCount.toLocaleString()} errors</span>
-              </>
-            )}
           </div>
         </div>
       </div>

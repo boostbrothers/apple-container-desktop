@@ -2,19 +2,14 @@ import { useState } from "react";
 import { Check, Copy, Download, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { LogLevelFilter } from "./ContainerLogs";
 
 interface LogToolbarProps {
   filter: string;
   onFilterChange: (value: string) => void;
   showingCount: number;
   totalCount: number;
-  levelFilter: LogLevelFilter;
-  onLevelToggle: (level: keyof LogLevelFilter) => void;
   wrap: boolean;
   onWrapChange: (value: boolean) => void;
-  showTimestamps: boolean;
-  onShowTimestampsChange: (value: boolean) => void;
   searchOpen: boolean;
   onSearchToggle: () => void;
   searchQuery: string;
@@ -30,24 +25,13 @@ interface LogToolbarProps {
   exportDisabled: boolean;
 }
 
-const LEVELS: { key: keyof LogLevelFilter; label: string; dotClass: string }[] = [
-  { key: "info", label: "Info", dotClass: "bg-sky-400" },
-  { key: "warn", label: "Warn", dotClass: "bg-amber-400" },
-  { key: "error", label: "Error", dotClass: "bg-rose-400" },
-  { key: "debug", label: "Debug", dotClass: "bg-white/50" },
-];
-
 export function LogToolbar({
   filter,
   onFilterChange,
   showingCount,
   totalCount,
-  levelFilter,
-  onLevelToggle,
   wrap,
   onWrapChange,
-  showTimestamps,
-  onShowTimestampsChange,
   searchOpen,
   onSearchToggle,
   searchQuery,
@@ -108,29 +92,6 @@ export function LogToolbar({
           )}
         </div>
 
-        <div className="inline-flex items-center gap-0.5 rounded-md border border-[var(--glass-border)] bg-[var(--glass-bg)] p-0.5 backdrop-blur">
-          {LEVELS.map((lvl) => {
-            const on = levelFilter[lvl.key];
-            return (
-              <button
-                key={lvl.key}
-                type="button"
-                onClick={() => onLevelToggle(lvl.key)}
-                aria-pressed={on}
-                title={`Toggle ${lvl.label}`}
-                className={
-                  on
-                    ? "inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-foreground bg-white/40 dark:bg-white/10"
-                    : "inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-muted-foreground opacity-55 hover:opacity-100"
-                }
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${lvl.dotClass}`} />
-                {lvl.label}
-              </button>
-            );
-          })}
-        </div>
-
         <span className="ml-auto text-xs text-muted-foreground tabular-nums shrink-0">
           {showingCount.toLocaleString()} / {totalCount.toLocaleString()}
         </span>
@@ -138,11 +99,6 @@ export function LogToolbar({
           label="Wrap"
           active={wrap}
           onToggle={() => onWrapChange(!wrap)}
-        />
-        <ToggleChip
-          label="Times"
-          active={showTimestamps}
-          onToggle={() => onShowTimestampsChange(!showTimestamps)}
         />
         <Button
           variant="ghost"

@@ -34,7 +34,7 @@ export function MainLayout() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <main className="flex-1 min-w-0 overflow-auto">
-          <div className="mx-auto w-full max-w-screen-xl px-6 py-5">
+          <div className="mx-auto h-full w-full max-w-screen-xl px-6 py-5">
             {activePage === "containers" && (
               <ContainerList
                 composeFilter={composeFilter}
