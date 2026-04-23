@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, CheckCircle, XCircle, RefreshCw } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, RefreshCw, Shield } from "lucide-react";
+import { FormSection } from "@/components/ui/form-section";
+import { FormRow } from "@/components/ui/form-row";
 import type { InfisicalConfig as InfisicalConfigType } from "../../types";
-import {
-  useCheckInfisicalInstalled,
-} from "../../hooks/useEnvSecrets";
+import { useCheckInfisicalInstalled } from "../../hooks/useEnvSecrets";
 import {
   useConfigureProfileInfisical,
   useSyncProfileInfisical,
@@ -57,123 +57,138 @@ export function GlobalInfisicalConfig({ profileId, config }: GlobalInfisicalConf
     );
   };
 
-  const handleSync = () => {
-    saveAndThen(() => syncInfisical.mutate(profileId));
-  };
-
-  const handleTest = () => {
-    saveAndThen(() => testConnection.mutate(profileId));
-  };
+  const handleSync = () => saveAndThen(() => syncInfisical.mutate(profileId));
+  const handleTest = () => saveAndThen(() => testConnection.mutate(profileId));
 
   if (isInstalled === false) {
     return (
-      <div className="rounded-md bg-muted/20 px-3 py-2">
-        <p className="text-xs text-muted-foreground">
-          Infisical CLI not found. Install it to enable secret syncing.
-        </p>
-      </div>
+      <FormSection
+        title="Infisical"
+        description="Sync secrets from an Infisical project into this profile."
+      >
+        <div className="flex items-start gap-2 rounded-md bg-[var(--status-info-bg)] px-3 py-2 hig-footnote text-[var(--status-info-text)]">
+          <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>
+            Infisical CLI not found. Install it (<code className="font-mono">brew install infisical/get-cli/infisical</code>)
+            to enable secret syncing.
+          </span>
+        </div>
+      </FormSection>
     );
   }
 
+  const testIcon = testConnection.isPending ? (
+    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+  ) : testConnection.data === true ? (
+    <CheckCircle className="mr-1 h-3 w-3 text-[var(--status-running-text)]" />
+  ) : testConnection.data === false ? (
+    <XCircle className="mr-1 h-3 w-3 text-destructive" />
+  ) : null;
+
   return (
-    <div className="space-y-3 border-t pt-3">
-      <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold">Infisical</h4>
+    <FormSection
+      title="Infisical"
+      description="Sync secrets from an Infisical project into this profile."
+      aside={
         <div className="flex gap-1">
           <Button
             variant="outline"
             size="sm"
-            className="h-6 text-[10px]"
             onClick={handleTest}
             disabled={testConnection.isPending || !projectIdInput}
           >
-            {testConnection.isPending ? (
-              <Loader2 className="h-3 w-3 animate-spin mr-1" />
-            ) : testConnection.data === true ? (
-              <CheckCircle className="h-3 w-3 text-green-500 mr-1" />
-            ) : testConnection.data === false ? (
-              <XCircle className="h-3 w-3 text-destructive mr-1" />
-            ) : null}
+            {testIcon}
             Test
           </Button>
           <Button
             variant="outline"
             size="sm"
-            className="h-6 text-[10px]"
             onClick={handleSync}
             disabled={syncInfisical.isPending || !projectIdInput}
           >
             {syncInfisical.isPending ? (
-              <Loader2 className="h-3 w-3 animate-spin mr-1" />
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
             ) : (
-              <RefreshCw className="h-3 w-3 mr-1" />
+              <RefreshCw className="mr-1 h-3 w-3" />
             )}
-            Sync Now
+            Sync now
           </Button>
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className="text-[10px] text-muted-foreground">Project ID</label>
+      }
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormRow label="Project ID" htmlFor="infi-project">
           <Input
+            id="infi-project"
             value={projectIdInput}
             onChange={(e) => setProjectIdInput(e.target.value)}
-            className="h-7 text-xs font-mono"
-            placeholder="infisical project id"
+            className="font-mono"
+            placeholder="Infisical project id"
           />
-        </div>
-        <div>
-          <label className="text-[10px] text-muted-foreground">Environment</label>
+        </FormRow>
+        <FormRow label="Environment" htmlFor="infi-env">
           <Input
+            id="infi-env"
             value={environment}
             onChange={(e) => setEnvironment(e.target.value)}
-            className="h-7 text-xs font-mono"
+            className="font-mono"
             placeholder="dev"
           />
-        </div>
-        <div>
-          <label className="text-[10px] text-muted-foreground">Secret Path</label>
+        </FormRow>
+        <FormRow label="Secret path" htmlFor="infi-path">
           <Input
+            id="infi-path"
             value={secretPath}
             onChange={(e) => setSecretPath(e.target.value)}
-            className="h-7 text-xs font-mono"
+            className="font-mono"
             placeholder="/"
           />
-        </div>
-        <div className="flex items-end">
-          <label className="flex items-center gap-2 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={autoSync}
-              onChange={(e) => setAutoSync(e.target.checked)}
-              className="rounded"
-            />
-            Auto-sync on start
-          </label>
-        </div>
+        </FormRow>
+        <FormRow label="Auto-sync on start" layout="inline">
+          <input
+            type="checkbox"
+            checked={autoSync}
+            onChange={(e) => setAutoSync(e.target.checked)}
+            className="hig-focus-ring h-4 w-4 accent-primary"
+            aria-label="Auto-sync on start"
+          />
+        </FormRow>
       </div>
 
-      <div>
-        <label className="text-[10px] text-muted-foreground">Service Token</label>
+      <FormRow
+        label="Service token"
+        htmlFor="infi-token"
+        description="Service Token or Machine Identity Access Token. Stored encrypted."
+      >
         <Input
+          id="infi-token"
           type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}
-          className="h-7 text-xs font-mono"
-          placeholder="st.xxx... (Service Token or Machine Identity Access Token)"
+          className="font-mono"
+          placeholder="st.xxx…"
         />
-      </div>
+      </FormRow>
 
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full h-7 text-xs"
-        onClick={handleSave}
-        disabled={configureInfisical.isPending || !projectIdInput}
-      >
-        Save Infisical Config
-      </Button>
-    </div>
+      <div className="flex items-center justify-end gap-2">
+        {configureInfisical.isSuccess && (
+          <span className="hig-footnote text-[var(--status-running-text)]">Saved</span>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleSave}
+          disabled={configureInfisical.isPending || !projectIdInput}
+        >
+          {configureInfisical.isPending ? (
+            <>
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" /> Saving…
+            </>
+          ) : (
+            "Save configuration"
+          )}
+        </Button>
+      </div>
+    </FormSection>
   );
 }

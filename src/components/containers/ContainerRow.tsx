@@ -1,6 +1,5 @@
-import { Button } from "@/components/ui/button";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  SquareTerminal,
   Square,
   Play,
   RotateCcw,
@@ -9,22 +8,22 @@ import {
   Trash2,
   Globe,
   Copy,
-  ExternalLink,
+  SquareTerminal,
 } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { Button } from "@/components/ui/button";
+import { ListRow } from "@/components/ui/list-row";
+import { StatusDot } from "@/components/ui/status-dot";
+import { OverflowMenu, type OverflowMenuItem } from "@/components/ui/overflow-menu";
 import type { Container } from "../../types";
 import { useContainerAction } from "../../hooks/useContainers";
 import { useOpenTerminalExec } from "../../hooks/useProjects";
-import { cn } from "@/lib/utils";
 
 function parseHostPorts(ports: string): string[] {
   if (!ports) return [];
   return ports
     .split(",")
-    .map((p) => {
-      const match = p.trim().match(/:(\d+)->/);
-      return match ? match[1] : null;
-    })
+    .map((p) => p.trim().match(/:(\d+)->/))
+    .map((m) => (m ? m[1] : null))
     .filter((p): p is string => p !== null);
 }
 
@@ -46,169 +45,134 @@ export function ContainerRow({
   container,
   onViewLogs,
   onInspect,
-  showServiceName,
   compact,
   domainUrl,
 }: ContainerRowProps) {
   const action = useContainerAction();
   const openTerminal = useOpenTerminalExec();
   const isRunning = container.state === "running";
-  const displayName = container.name;
   const hostPorts = parseHostPorts(container.ports);
+  const domainVisible = domainUrl && domainUrl.includes(".");
+
+  const menuItems: OverflowMenuItem[] = [];
+  if (isRunning) {
+    menuItems.push({
+      label: "Open terminal",
+      icon: <SquareTerminal />,
+      onSelect: () => openTerminal.mutate(container.id),
+      disabled: openTerminal.isPending,
+    });
+  }
+  menuItems.push({
+    label: "View logs",
+    icon: <ScrollText />,
+    onSelect: () => onViewLogs(container.id),
+  });
+  if (onInspect) {
+    menuItems.push({
+      label: "Inspect",
+      icon: <Search />,
+      shortcut: "⌘↵",
+      onSelect: () => onInspect(container.id),
+    });
+  }
+  menuItems.push({
+    label: "Restart",
+    icon: <RotateCcw />,
+    onSelect: () => action.mutate({ id: container.id, action: "restart" }),
+    disabled: action.isPending,
+  });
+  menuItems.push({
+    label: "Remove",
+    icon: <Trash2 />,
+    destructive: true,
+    separator: true,
+    shortcut: "⌘⌫",
+    onSelect: () => action.mutate({ id: container.id, action: "remove" }),
+    disabled: action.isPending,
+  });
 
   return (
-    <div
-      className={cn(
-        "group/row flex items-center gap-3 px-4 py-2.5 transition-colors",
-        compact ? "hover:bg-[var(--glass-bg-hover)]" : "glass-card"
-      )}
-    >
-      {/* Status dot */}
-      <div
-        className={cn(
-          "h-2 w-2 rounded-full shrink-0",
-          isRunning
-            ? "bg-[var(--status-running-text)] shadow-[var(--status-running-glow)]"
-            : "bg-[var(--status-stopped-text)]"
-        )}
-      />
-
-      {/* Container info */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="font-medium text-sm truncate">{displayName}</span>
-          <span className="text-xs text-muted-foreground truncate">
-            {abbreviateImage(container.image)}
-          </span>
-        </div>
-        {hostPorts.length > 0 && (
-          <div className="flex items-center gap-1.5 mt-1">
+    <ListRow
+      compact={compact}
+      leading={<StatusDot variant={isRunning ? "running" : "stopped"} glow={isRunning} />}
+      title={container.name}
+      badges={
+        <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+          {abbreviateImage(container.image)}
+        </span>
+      }
+      onTitleClick={onInspect ? () => onInspect(container.id) : undefined}
+      meta={
+        hostPorts.length > 0 || domainVisible ? (
+          <>
             {hostPorts.slice(0, 3).map((port, i) => (
-              <span
-                key={i}
-                className="text-[10px] font-mono text-muted-foreground bg-[var(--glass-bg)] border border-[var(--glass-border)] px-1.5 py-0.5 rounded-md leading-none"
-              >
+              <span key={i} className="font-mono text-primary">
                 :{port}
               </span>
             ))}
             {hostPorts.length > 3 && (
-              <span className="text-[10px] text-muted-foreground">
-                +{hostPorts.length - 3}
+              <span className="text-muted-foreground">+{hostPorts.length - 3}</span>
+            )}
+            {hostPorts.length > 0 && domainVisible && (
+              <span className="text-muted-foreground/50">→</span>
+            )}
+            {domainVisible && (
+              <span className="flex items-center gap-1">
+                <Globe className="h-2.5 w-2.5 shrink-0 text-primary" />
+                <button
+                  type="button"
+                  className="hig-focus-ring cursor-pointer text-primary hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openUrl(`http://${domainUrl}`);
+                  }}
+                  title={`http://${domainUrl}`}
+                >
+                  {domainUrl}
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 hig-hover-transition hover:text-foreground group-hover/row:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigator.clipboard.writeText(domainUrl!);
+                  }}
+                  title="Copy domain"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                </button>
               </span>
             )}
-          </div>
-        )}
-        {domainUrl && domainUrl.includes(".") && (
-          <div className="flex items-center gap-1 mt-1">
-            <Globe className="h-3 w-3 text-[#2997ff] shrink-0" />
-            <span
-              className="text-[10px] font-mono text-[#2997ff] truncate cursor-pointer hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                openUrl(`http://${domainUrl}`);
-              }}
-              title={`http://${domainUrl}`}
-            >
-              {domainUrl}
-            </span>
+          </>
+        ) : null
+      }
+      actions={
+        <>
+          {isRunning ? (
             <Button
-              variant="ghost"
-              size="icon"
-              className="h-4 w-4 shrink-0 opacity-0 group-hover/row:opacity-100 transition-opacity"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigator.clipboard.writeText(domainUrl);
-              }}
-              title="Copy domain"
+              variant="outline"
+              size="xs"
+              onClick={() => action.mutate({ id: container.id, action: "stop" })}
+              disabled={action.isPending}
             >
-              <Copy className="h-2.5 w-2.5" />
+              <Square className="h-3 w-3" />
+              Stop
             </Button>
-          </div>
-        )}
-      </div>
-
-      {/* Action buttons */}
-      <div className="flex items-center gap-0.5 shrink-0">
-        {isRunning && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => openTerminal.mutate(container.id)}
-            disabled={openTerminal.isPending}
-            title="Open terminal"
-          >
-            <SquareTerminal className="h-3.5 w-3.5" />
-          </Button>
-        )}
-        {isRunning ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() =>
-              action.mutate({ id: container.id, action: "stop" })
-            }
-            disabled={action.isPending}
-            title="Stop"
-          >
-            <Square className="h-3.5 w-3.5" />
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={() =>
-              action.mutate({ id: container.id, action: "start" })
-            }
-            disabled={action.isPending}
-            title="Start"
-          >
-            <Play className="h-3.5 w-3.5" />
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() =>
-            action.mutate({ id: container.id, action: "restart" })
-          }
-          disabled={action.isPending}
-          title="Restart"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => onViewLogs(container.id)}
-          title="Logs"
-        >
-          <ScrollText className="h-3.5 w-3.5" />
-        </Button>
-        {onInspect && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="opacity-0 group-hover/row:opacity-100 transition-opacity"
-            onClick={() => onInspect(container.id)}
-            title="Inspect"
-          >
-            <Search className="h-3.5 w-3.5" />
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="opacity-0 group-hover/row:opacity-100 transition-opacity text-destructive hover:text-destructive"
-          onClick={() =>
-            action.mutate({ id: container.id, action: "remove" })
-          }
-          disabled={action.isPending}
-          title="Remove"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      </div>
-
-    </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => action.mutate({ id: container.id, action: "start" })}
+              disabled={action.isPending}
+            >
+              <Play className="h-3 w-3" />
+              Start
+            </Button>
+          )}
+          <OverflowMenu items={menuItems} />
+        </>
+      }
+    />
   );
 }

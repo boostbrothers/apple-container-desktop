@@ -1,38 +1,37 @@
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Package, Play, Square, RotateCw, Sparkles } from "lucide-react";
 import { useContainers, usePruneContainers } from "../../hooks/useContainers";
-import { useProjects } from "../../hooks/useProjects";
+import { useProjects, useProjectAction } from "../../hooks/useProjects";
 import { ContainerRow } from "./ContainerRow";
 import { ContainerLogs } from "./ContainerLogs";
 import { ContainerRun } from "./ContainerRun";
 import { ContainerDetail } from "./ContainerDetail";
-import { ProjectsTab } from "./ProjectsTab";
-import { ProjectDetail } from "./ProjectDetail";
-import { Button } from "@/components/ui/button";
-import type { Container, Project } from "../../types";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionCard } from "@/components/ui/section-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Tooltip } from "@/components/ui/tooltip";
+import type { Container } from "../../types";
 
 type Filter = "all" | "running" | "stopped";
-type Tab = "running" | "projects";
 
 interface ContainerListProps {
   composeFilter?: string | null;
+  onNavigateToProject?: (projectId: string) => void;
 }
 
-export function ContainerList({ composeFilter }: ContainerListProps) {
+export function ContainerList({ onNavigateToProject }: ContainerListProps) {
   const { data: containers, isLoading, error } = useContainers();
-  const prune = usePruneContainers();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [tab, setTab] = useState<Tab>("running");
-  const [selectedContainer, setSelectedContainer] = useState<{ id: string; view: "inspect" | "logs" } | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const { data: allProjects } = useProjects();
+  const prune = usePruneContainers();
+  const projectAction = useProjectAction();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [selected, setSelected] = useState<{ id: string; view: "inspect" | "logs" } | null>(null);
 
-  const selectedProject = useMemo(
-    () => allProjects?.find((p) => p.id === selectedProjectId) ?? null,
-    [allProjects, selectedProjectId]
-  );
-  const stoppedCount = useMemo(() =>
-    containers?.filter((c) => c.state !== "running").length ?? 0,
-  [containers]);
+  const runningCount = containers?.filter((c) => c.state === "running").length ?? 0;
+  const stoppedCount = containers?.filter((c) => c.state !== "running").length ?? 0;
 
   const filtered = useMemo(() => {
     if (!containers) return [];
@@ -43,16 +42,18 @@ export function ContainerList({ composeFilter }: ContainerListProps) {
     });
   }, [containers, filter]);
 
-  const groupedContainers = useMemo(() => {
-    if (!filtered.length) return { groups: [] as { name: string; containers: Container[] }[], ungrouped: [] as Container[] };
+  const grouped = useMemo(() => {
+    if (!filtered.length)
+      return {
+        groups: [] as { name: string; projectId?: string; containers: Container[] }[],
+        ungrouped: [] as Container[],
+      };
 
     const projectMap = new Map<string, Container[]>();
-
     for (const c of filtered) {
-      // Use label-based project name; fall back to project.container_ids mapping
       let projectName = c.project;
       if (!projectName && allProjects) {
-        const match = allProjects.find(p => p.container_ids.includes(c.id));
+        const match = allProjects.find((p) => p.container_ids.includes(c.id));
         if (match) projectName = match.name;
       }
       if (projectName) {
@@ -62,151 +63,204 @@ export function ContainerList({ composeFilter }: ContainerListProps) {
       }
     }
 
-    const groups = Array.from(projectMap.entries()).map(([name, containers]) => ({ name, containers }));
-    const assignedIds = new Set(groups.flatMap(g => g.containers.map(c => c.id)));
-    const ungrouped = filtered.filter(c => !assignedIds.has(c.id));
+    const groups = Array.from(projectMap.entries()).map(([name, list]) => ({
+      name,
+      projectId: allProjects?.find((p) => p.name === name)?.id,
+      containers: list,
+    }));
+    const assigned = new Set(groups.flatMap((g) => g.containers.map((c) => c.id)));
+    const ungrouped = filtered.filter((c) => !assigned.has(c.id));
     return { groups, ungrouped };
   }, [filtered, allProjects]);
 
-  if (selectedProject) {
-    return <ProjectDetail project={selectedProject} onBack={() => setSelectedProjectId(null)} />;
-  }
-
-  if (selectedContainer?.view === "inspect") {
+  if (selected?.view === "inspect") {
     return (
       <ContainerDetail
-        containerId={selectedContainer.id}
-        onBack={() => setSelectedContainer(null)}
-        onViewLogs={() => setSelectedContainer({ id: selectedContainer.id, view: "logs" })}
+        containerId={selected.id}
+        onBack={() => setSelected(null)}
+        onViewLogs={() => setSelected({ id: selected.id, view: "logs" })}
         onNavigateToProject={(projectId) => {
-          setSelectedContainer(null);
-          setTab("projects");
-          setSelectedProjectId(projectId);
+          setSelected(null);
+          onNavigateToProject?.(projectId);
         }}
       />
     );
   }
 
-  if (selectedContainer?.view === "logs") {
+  if (selected?.view === "logs") {
     return (
       <ContainerLogs
-        containerId={selectedContainer.id}
-        onBack={() => setSelectedContainer(null)}
-        onViewInspect={() => setSelectedContainer({ id: selectedContainer.id, view: "inspect" })}
+        containerId={selected.id}
+        onBack={() => setSelected(null)}
+        onViewInspect={() => setSelected({ id: selected.id, view: "inspect" })}
         onNavigateToProject={(projectId) => {
-          setSelectedContainer(null);
-          setTab("projects");
-          setSelectedProjectId(projectId);
+          setSelected(null);
+          onNavigateToProject?.(projectId);
         }}
       />
     );
   }
 
+  const totalProjects = grouped.groups.length;
+  const subtitle =
+    containers && containers.length > 0
+      ? [
+          `${runningCount} running`,
+          `${stoppedCount} stopped`,
+          totalProjects > 0 && `across ${totalProjects} project${totalProjects !== 1 ? "s" : ""}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "No containers yet";
+
   return (
-    <div>
-      {/* Tab Bar */}
-      <div className="flex border-b border-[var(--glass-border)] mb-4">
-        <button
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            tab === "running"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={() => setTab("running")}
-        >
-          Running
-        </button>
-        <button
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            tab === "projects"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-          onClick={() => setTab("projects")}
-        >
-          Projects
-        </button>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Containers"
+        subtitle={subtitle}
+        actions={
+          <>
+            <SegmentedControl
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="Filter containers"
+              options={[
+                { value: "all", label: "All" },
+                { value: "running", label: "Running" },
+                { value: "stopped", label: "Stopped" },
+              ]}
+            />
+            <OverflowMenu
+              items={[
+                {
+                  label: prune.isPending ? "Pruning…" : "Prune stopped",
+                  icon: <Sparkles />,
+                  destructive: true,
+                  disabled: prune.isPending || stoppedCount === 0,
+                  onSelect: () => prune.mutate(),
+                },
+              ]}
+            />
+          </>
+        }
+      />
 
-      {/* Running Tab */}
-      {tab === "running" && (
-        <>
-          <div className="mb-4 flex items-center justify-between">
-            <h1 className="text-lg font-semibold">Containers</h1>
-            <div className="flex gap-1">
-              {(["all", "running", "stopped"] as Filter[]).map((f) => (
-                <Button key={f} variant={filter === f ? "default" : "outline"} size="sm" onClick={() => setFilter(f)}>
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
-                </Button>
+      <ContainerRun />
+
+      {isLoading && <p className="hig-callout text-muted-foreground">Loading…</p>}
+      {error && <p className="hig-callout text-destructive">Failed to load containers.</p>}
+
+      <div className="flex flex-col gap-3">
+        {grouped.groups.map((group) => {
+          const runningInGroup = group.containers.filter((c) => c.state === "running").length;
+          const allStopped = runningInGroup === 0;
+          const allRunning = runningInGroup === group.containers.length;
+
+          const groupBadge = allRunning ? (
+            <StatusBadge variant="running">{group.containers.length} running</StatusBadge>
+          ) : allStopped ? (
+            <StatusBadge variant="stopped">Stopped</StatusBadge>
+          ) : (
+            <StatusBadge variant="info">
+              {runningInGroup}/{group.containers.length} running
+            </StatusBadge>
+          );
+
+          return (
+            <SectionCard
+              key={group.name}
+              title={group.name}
+              titleIcon={<Package className="h-3.5 w-3.5 text-muted-foreground" />}
+              onTitleClick={group.projectId ? () => onNavigateToProject?.(group.projectId!) : undefined}
+              badge={groupBadge}
+              actions={
+                <>
+                  {group.projectId && !allStopped && (
+                    <Tooltip label="Stop project">
+                      <button
+                        type="button"
+                        onClick={() => projectAction.mutate({ id: group.projectId!, action: "stop" })}
+                        disabled={projectAction.isPending}
+                        aria-label="Stop project"
+                        className="hig-focus-ring hig-hover-transition inline-flex h-6 items-center gap-1 rounded-md px-2 hig-footnote text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground disabled:opacity-50"
+                      >
+                        <Square className="h-3 w-3" /> Stop
+                      </button>
+                    </Tooltip>
+                  )}
+                  {group.projectId && allStopped && (
+                    <Tooltip label="Start project">
+                      <button
+                        type="button"
+                        onClick={() => projectAction.mutate({ id: group.projectId!, action: "up" })}
+                        disabled={projectAction.isPending}
+                        aria-label="Start project"
+                        className="hig-focus-ring hig-hover-transition inline-flex h-6 items-center gap-1 rounded-md px-2 hig-footnote text-primary hover:bg-primary/10 disabled:opacity-50"
+                      >
+                        <Play className="h-3 w-3" /> Start
+                      </button>
+                    </Tooltip>
+                  )}
+                  {group.projectId && !allStopped && (
+                    <Tooltip label="Rebuild">
+                      <button
+                        type="button"
+                        onClick={() => projectAction.mutate({ id: group.projectId!, action: "rebuild" })}
+                        disabled={projectAction.isPending}
+                        aria-label="Rebuild project"
+                        className="hig-focus-ring hig-hover-transition inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground disabled:opacity-50"
+                      >
+                        <RotateCw className="h-3 w-3" />
+                      </button>
+                    </Tooltip>
+                  )}
+                </>
+              }
+            >
+              {group.containers.map((container) => (
+                <ContainerRow
+                  key={container.id}
+                  container={container}
+                  onViewLogs={(id) => setSelected({ id, view: "logs" })}
+                  onInspect={(id) => setSelected({ id, view: "inspect" })}
+                  domainUrl={container.hostname || null}
+                  compact
+                />
               ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-destructive"
-                onClick={() => prune.mutate()}
-                disabled={prune.isPending || stoppedCount === 0}
-              >
-                {prune.isPending ? "Pruning..." : "Prune"}
-              </Button>
-            </div>
-          </div>
-          <div className="mb-4"><ContainerRun /></div>
-          {isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {error && <p className="text-sm text-destructive">Failed to load containers.</p>}
-          <div className="flex flex-col gap-3">
-            {groupedContainers.groups.map(({ name, containers }) => (
-              <div key={name} className="glass-card overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2 border-b border-[var(--glass-border)]">
-                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    {name}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground">
-                    {containers.length} container{containers.length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  {containers.map((container) => (
-                    <ContainerRow
-                      key={container.id}
-                      container={container}
-                      onViewLogs={(id) => setSelectedContainer({ id, view: "logs" })}
-                      onInspect={(id) => setSelectedContainer({ id, view: "inspect" })}
-                      domainUrl={container.hostname || null}
-                      compact
-                    />
-                  ))}
-                </div>
-              </div>
+            </SectionCard>
+          );
+        })}
+
+        {grouped.ungrouped.length > 0 && (
+          <SectionCard
+            title={grouped.groups.length > 0 ? "Standalone" : undefined}
+            badge={
+              grouped.groups.length > 0 ? (
+                <span className="hig-footnote text-muted-foreground">{grouped.ungrouped.length}</span>
+              ) : undefined
+            }
+          >
+            {grouped.ungrouped.map((container) => (
+              <ContainerRow
+                key={container.id}
+                container={container}
+                onViewLogs={(id) => setSelected({ id, view: "logs" })}
+                onInspect={(id) => setSelected({ id, view: "inspect" })}
+                domainUrl={container.hostname || null}
+                compact
+              />
             ))}
+          </SectionCard>
+        )}
 
-            {groupedContainers.ungrouped.length > 0 && (
-              <div className="flex flex-col gap-2">
-                {groupedContainers.groups.length > 0 && (
-                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-1">
-                    Standalone
-                  </span>
-                )}
-                {groupedContainers.ungrouped.map((container) => (
-                  <ContainerRow
-                    key={container.id}
-                    container={container}
-                    onViewLogs={(id) => setSelectedContainer({ id, view: "logs" })}
-                    onInspect={(id) => setSelectedContainer({ id, view: "inspect" })}
-                    domainUrl={container.hostname || null}
-                  />
-                ))}
-              </div>
-            )}
-
-            {filtered.length === 0 && !isLoading && (
-              <p className="text-sm text-muted-foreground">No containers found.</p>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* Projects Tab */}
-      {tab === "projects" && <ProjectsTab onSelectProject={(p) => setSelectedProjectId(p.id)} />}
+        {filtered.length === 0 && !isLoading && (
+          <EmptyState
+            icon={<Package />}
+            title="No containers to show"
+            description="Run an image above or import a project to get started."
+          />
+        )}
+      </div>
     </div>
   );
 }

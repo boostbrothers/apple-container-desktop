@@ -12,7 +12,7 @@ export function useNetworks() {
 export function useCreateNetwork() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (params: { name: string; driver?: string }) => api.createNetwork(params),
+    mutationFn: (params: { name: string }) => api.createNetwork(params),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["networks"] }); },
   });
 }

@@ -91,14 +91,14 @@ export function ContainerCheckStep({ onNext, onSkip }: ContainerCheckStepProps) 
         {status === "not-installed" ? (
           <button
             onClick={checkInstall}
-            className="rounded-lg bg-gradient-to-r from-green-500 to-green-600 px-6 py-2 text-sm font-medium text-white shadow-sm transition-all hover:shadow-md"
+            className="rounded-lg bg-primary px-6 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:brightness-110 hover:shadow-md"
           >
             다시 확인
           </button>
         ) : status === "installed" ? (
           <button
             onClick={onNext}
-            className="rounded-lg bg-gradient-to-r from-green-500 to-green-600 px-6 py-2 text-sm font-medium text-white shadow-sm transition-all hover:shadow-md"
+            className="rounded-lg bg-primary px-6 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:brightness-110 hover:shadow-md"
           >
             다음
           </button>

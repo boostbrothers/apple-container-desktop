@@ -2,9 +2,14 @@ use crate::cli::executor::{container_cmd, CliExecutor, EXTENDED_PATH};
 use crate::cli::types::{
     Container, ContainerDetail, ContainerStats, ContainerListEntry, MountInfo, NetworkInfo, PortBinding, LabelEntry,
 };
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
+
+static LOG_CHILDREN: LazyLock<Mutex<HashMap<String, Child>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[tauri::command]
 pub async fn list_containers() -> Result<Vec<Container>, String> {
@@ -102,11 +107,19 @@ pub async fn run_container(
 
 #[tauri::command]
 pub async fn stream_container_logs(app: AppHandle, id: String) -> Result<(), String> {
+    {
+        let mut map = LOG_CHILDREN
+            .lock()
+            .map_err(|e| format!("log children lock poisoned: {}", e))?;
+        map.remove(&id);
+    }
+
     let mut child = Command::new(container_cmd())
         .args(["logs", "-f", "-n", "200", &id])
         .env("PATH", &*EXTENDED_PATH)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("Failed to spawn container logs: {}", e))?;
 
@@ -132,6 +145,22 @@ pub async fn stream_container_logs(app: AppHandle, id: String) -> Result<(), Str
         }
     });
 
+    {
+        let mut map = LOG_CHILDREN
+            .lock()
+            .map_err(|e| format!("log children lock poisoned: {}", e))?;
+        map.insert(id, child);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_container_logs(id: String) -> Result<(), String> {
+    let mut map = LOG_CHILDREN
+        .lock()
+        .map_err(|e| format!("log children lock poisoned: {}", e))?;
+    map.remove(&id);
     Ok(())
 }
 

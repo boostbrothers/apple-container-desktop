@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, ChevronDown, Pencil } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import type { EnvProfile } from "../../types";
 import {
   useCreateEnvProfile,
@@ -23,14 +24,12 @@ export function GlobalProfileSelector({
 }: GlobalProfileSelectorProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [newName, setNewName] = useState("");
-  const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const createProfile = useCreateEnvProfile();
   const deleteProfile = useDeleteEnvProfile();
   const renameProfile = useRenameEnvProfile();
-
-  const activeProfile = profiles.find((p) => p.id === activeProfileId);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const handleCreate = () => {
     if (!newName.trim()) return;
@@ -43,8 +42,7 @@ export function GlobalProfileSelector({
     });
   };
 
-  const handleDelete = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDelete = (id: string) => {
     deleteProfile.mutate(id, {
       onSuccess: () => {
         if (activeProfileId === id && profiles.length > 1) {
@@ -64,105 +62,141 @@ export function GlobalProfileSelector({
   };
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-xs text-muted-foreground">Profile:</span>
-      <div className="relative">
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 text-xs min-w-[120px] justify-between"
-          onClick={() => setOpen(!open)}
-        >
-          {activeProfile?.name ?? "Select..."}
-          <ChevronDown className="h-3 w-3 ml-1" />
-        </Button>
-        {open && (
-          <div className="absolute top-full left-0 mt-1 z-50 w-56 rounded-md border bg-popover p-1 shadow-md">
-            {profiles.map((p) => (
-              <div
-                key={p.id}
-                className={`flex items-center justify-between rounded-sm px-2 py-1.5 text-xs cursor-pointer hover:bg-accent ${
-                  p.id === activeProfileId ? "bg-accent" : ""
-                }`}
-                onClick={() => {
-                  onProfileChange(p.id);
-                  setOpen(false);
-                }}
-              >
-                {editingId === p.id ? (
-                  <Input
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="h-5 text-xs w-28"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleRename(p.id);
-                      if (e.key === "Escape") setEditingId(null);
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    autoFocus
-                  />
-                ) : (
-                  <span className="flex items-center gap-1.5">
-                    {p.name}
-                    <Badge variant="outline" className="text-[9px] px-1">
-                      {p.env_vars.length}
-                    </Badge>
-                  </span>
-                )}
-                <div className="flex items-center gap-0.5">
-                  {p.name !== "default" && editingId !== p.id && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-5 w-5 shrink-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingId(p.id);
-                          setEditName(p.name);
-                        }}
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-5 w-5 shrink-0"
-                        onClick={(e) => handleDelete(p.id, e)}
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <h2 className="hig-section-header">Profiles</h2>
+        {isAdding ? (
+          <div className="flex items-center gap-1">
+            <Input
+              placeholder="Profile name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              className="h-7 w-36"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleCreate();
+                if (e.key === "Escape") setIsAdding(false);
+              }}
+              autoFocus
+            />
+            <Tooltip label="Add">
+              <Button variant="ghost" size="icon-xs" onClick={handleCreate} aria-label="Add profile">
+                <Check className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
+            <Tooltip label="Cancel">
+              <Button variant="ghost" size="icon-xs" onClick={() => setIsAdding(false)} aria-label="Cancel">
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
           </div>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={() => setIsAdding(true)}>
+            <Plus className="mr-1 h-3 w-3" />
+            New profile
+          </Button>
         )}
       </div>
-      {isAdding ? (
-        <div className="flex items-center gap-1">
-          <Input
-            placeholder="Profile name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            className="h-7 text-xs w-28"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleCreate();
-              if (e.key === "Escape") setIsAdding(false);
-            }}
-            autoFocus
-          />
-          <Button variant="outline" size="icon" className="h-7 w-7" onClick={handleCreate}>
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      ) : (
-        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setIsAdding(true)}>
-          <Plus className="h-3 w-3 mr-1" />
-          New
-        </Button>
-      )}
+
+      <div
+        ref={scrollRef}
+        role="tablist"
+        aria-label="Environment profiles"
+        className="flex items-center gap-1 overflow-x-auto rounded-lg border border-[var(--glass-border)] bg-[var(--glass-bg)] p-1"
+      >
+        {profiles.map((p) => {
+          const active = p.id === activeProfileId;
+          const isEditing = editingId === p.id;
+          const isProtected = p.name === "default";
+
+          if (isEditing) {
+            return (
+              <div
+                key={p.id}
+                className="flex shrink-0 items-center gap-1 rounded-md bg-[var(--glass-bg-active)] px-2 py-1"
+              >
+                <Input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="h-6 w-28"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleRename(p.id);
+                    if (e.key === "Escape") setEditingId(null);
+                  }}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => handleRename(p.id)}
+                  className="hig-focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-[var(--status-running-text)] hover:bg-[var(--glass-bg-hover)]"
+                  aria-label="Save name"
+                >
+                  <Check className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  className="hig-focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-[var(--glass-bg-hover)]"
+                  aria-label="Cancel rename"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <div
+              key={p.id}
+              role="tab"
+              aria-selected={active}
+              className={cn(
+                "group/tab hig-hover-transition flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1",
+                active
+                  ? "bg-[var(--glass-bg-active)] text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => onProfileChange(p.id)}
+                className="hig-focus-ring flex items-center gap-1.5 rounded hig-body font-medium"
+              >
+                <span>{p.name}</span>
+                <span className="rounded bg-[var(--glass-bg)] px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                  {p.env_vars.length}
+                </span>
+              </button>
+              {!isProtected && (
+                <div className="flex items-center opacity-0 transition-opacity group-hover/tab:opacity-100">
+                  <Tooltip label="Rename">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(p.id);
+                        setEditName(p.name);
+                      }}
+                      aria-label={`Rename ${p.name}`}
+                      className="hig-focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-[var(--glass-bg-hover)] hover:text-foreground"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Delete profile">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(p.id)}
+                      aria-label={`Delete ${p.name}`}
+                      className="hig-focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </Tooltip>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

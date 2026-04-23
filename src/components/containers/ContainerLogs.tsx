@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import Anser from "anser";
-import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ArrowDown } from "lucide-react";
 import { api } from "../../lib/tauri";
 import { LogView } from "./LogView";
 import { LogToolbar } from "./LogToolbar";
@@ -27,32 +26,59 @@ const MAX_LINES = 5000;
 
 export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateToProject }: ContainerLogsProps) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [autoScroll, setAutoScroll] = useState(true);
   const [filter, setFilter] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [wrap, setWrap] = useState(true);
+  const [following, setFollowing] = useState(true);
+  const [pendingNewLines, setPendingNewLines] = useState(0);
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const nextId = useRef(0);
 
   useEffect(() => {
-    api.streamContainerLogs(containerId);
-    const unlisten = listen<string>(`container-log-${containerId}`, (event) => {
-      const text = event.payload;
-      const entry: LogEntry = {
-        id: nextId.current++,
-        text,
-        plainText: Anser.ansiToText(text),
-      };
-      setLogs((prev) => pushBounded(prev, entry, MAX_LINES));
-    });
-    return () => { unlisten.then((fn) => fn()); };
+    let disposed = false;
+    let unlistenFn: (() => void) | undefined;
+
+    (async () => {
+      await api.stopContainerLogs(containerId).catch(() => {});
+      if (disposed) return;
+
+      const fn = await listen<string>(`container-log-${containerId}`, (event) => {
+        const text = event.payload;
+        const plainText = Anser.ansiToText(text);
+        const entry: LogEntry = {
+          id: nextId.current++,
+          text,
+          plainText,
+        };
+        setLogs((prev) => pushBounded(prev, entry, MAX_LINES));
+      });
+      if (disposed) {
+        fn();
+        return;
+      }
+      unlistenFn = fn;
+
+      try {
+        await api.streamContainerLogs(containerId);
+      } catch {
+        // ignore; cleanup will still run
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlistenFn?.();
+      api.stopContainerLogs(containerId).catch(() => {});
+    };
   }, [containerId]);
 
   const visibleLogs = useMemo(() => {
-    if (!filter) return logs;
-    const needle = filter.toLowerCase();
+    const needle = filter.trim().toLowerCase();
+    if (!needle) return logs;
     return logs.filter((l) => l.plainText.toLowerCase().includes(needle));
   }, [logs, filter]);
 
@@ -66,19 +92,39 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
     return result;
   }, [visibleLogs, searchOpen, searchQuery]);
 
-  // Reset activeIndex when query/filter/logs invalidate current position
   useEffect(() => {
     if (activeIndex >= matches.length) setActiveIndex(0);
   }, [matches, activeIndex]);
 
   const searchActive = searchOpen && searchQuery.length > 0;
-  const effectiveAutoScroll = autoScroll && !searchActive;
+  const effectiveFollow = following && !searchActive;
 
+  // Auto-scroll when following + new data arrives; otherwise bump "new lines" badge.
+  const lastSeenCountRef = useRef(0);
   useEffect(() => {
-    if (effectiveAutoScroll) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (effectiveFollow) {
+      bottomRef.current?.scrollIntoView({ block: "end" });
+      lastSeenCountRef.current = visibleLogs.length;
+      if (pendingNewLines !== 0) setPendingNewLines(0);
+    } else {
+      const delta = visibleLogs.length - lastSeenCountRef.current;
+      if (delta > 0) setPendingNewLines(delta);
     }
-  }, [visibleLogs, effectiveAutoScroll]);
+  }, [visibleLogs.length, effectiveFollow, pendingNewLines]);
+
+  // Detect manual scroll up — disable following. Re-engage when user scrolls to bottom.
+  const handleScroll = useCallback(() => {
+    const vp = scrollViewportRef.current;
+    if (!vp) return;
+    const atBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight < 16;
+    if (atBottom) {
+      if (!following) setFollowing(true);
+      lastSeenCountRef.current = visibleLogs.length;
+      if (pendingNewLines !== 0) setPendingNewLines(0);
+    } else if (following) {
+      setFollowing(false);
+    }
+  }, [following, pendingNewLines, visibleLogs.length]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -102,7 +148,6 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
   const handleSearchClose = useCallback(() => {
     setSearchOpen(false);
     setActiveIndex(0);
-    setAutoScroll(false);
   }, []);
 
   const handleSearchQueryChange = useCallback((value: string) => {
@@ -128,6 +173,11 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
     await exportLogs(visibleLogs, containerId);
   }, [visibleLogs, containerId]);
 
+  const handleJumpToLatest = useCallback(() => {
+    setFollowing(true);
+    bottomRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, []);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ContainerHeader
@@ -143,6 +193,8 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
           onFilterChange={setFilter}
           showingCount={visibleLogs.length}
           totalCount={logs.length}
+          wrap={wrap}
+          onWrapChange={setWrap}
           searchOpen={searchOpen}
           onSearchToggle={handleSearchToggle}
           searchQuery={searchQuery}
@@ -158,24 +210,58 @@ export function ContainerLogs({ containerId, onBack, onViewInspect, onNavigateTo
           exportDisabled={visibleLogs.length === 0}
         />
       </div>
-      <ScrollArea className="flex-1 min-h-0 mt-2 rounded-xl border border-[var(--glass-border)] bg-black/90 p-3 shadow-lg">
-        <LogView
-          entries={visibleLogs}
-          query={searchActive ? searchQuery : ""}
-          activeMatchId={activeMatchId}
-          bottomRef={bottomRef}
-        />
-      </ScrollArea>
-      <div className="shrink-0 mt-2 flex items-center justify-end">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setAutoScroll(!autoScroll)}
-          disabled={searchActive}
-          title={searchActive ? "Auto-scroll paused while searching" : undefined}
+      <div className="relative flex-1 min-h-0 mt-2">
+        <div
+          ref={scrollViewportRef}
+          onScroll={handleScroll}
+          className="h-full overflow-auto rounded-xl border border-[var(--glass-border)] bg-black/90 shadow-lg"
         >
-          {autoScroll ? "Auto-scroll: On" : "Auto-scroll: Off"}
-        </Button>
+          <LogView
+            entries={visibleLogs}
+            query={searchActive ? searchQuery : ""}
+            activeMatchId={activeMatchId}
+            bottomRef={bottomRef}
+            wrap={wrap}
+          />
+        </div>
+        {!effectiveFollow && pendingNewLines > 0 && (
+          <button
+            type="button"
+            onClick={handleJumpToLatest}
+            aria-label={`Jump to ${pendingNewLines} new ${pendingNewLines === 1 ? "line" : "lines"}`}
+            className="hig-focus-ring hig-hover-transition absolute bottom-16 right-4 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 hig-footnote font-medium text-primary-foreground shadow-lg hover:brightness-110"
+          >
+            <ArrowDown className="h-3 w-3" />
+            {pendingNewLines} new {pendingNewLines === 1 ? "line" : "lines"}
+          </button>
+        )}
+        <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-white/10 bg-black/70 px-3 py-1.5 hig-footnote text-white/70 backdrop-blur">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-live="polite"
+              title={effectiveFollow ? "Auto-scrolling with new lines" : "Paused — scroll to bottom to resume"}
+              className={
+                effectiveFollow
+                  ? "inline-flex items-center gap-1.5 rounded-full border border-[var(--status-running-border)] bg-[var(--status-running-bg)] px-2 py-0.5 font-medium text-[var(--status-running-text)]"
+                  : "inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 font-medium text-white/60"
+              }
+            >
+              <span
+                aria-hidden
+                className="h-1.5 w-1.5 rounded-full"
+                style={{
+                  background: effectiveFollow
+                    ? "var(--status-running-text)"
+                    : "rgba(255,255,255,0.4)",
+                  boxShadow: effectiveFollow ? "var(--status-running-glow)" : undefined,
+                }}
+              />
+              {effectiveFollow ? "Following" : "Paused"}
+            </span>
+            <span aria-hidden className="text-white/30">·</span>
+            <span className="tabular-nums">{visibleLogs.length.toLocaleString()} lines</span>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 import { CpuSlider, MemorySlider } from "@/components/ui/resource-slider";
+import { PageHeader } from "@/components/ui/page-header";
+import { FormSection } from "@/components/ui/form-section";
 import { useResourceSettings, useHostInfo, useApplyResourceSettings } from "@/hooks/useResourceSettings";
 import { useSystemStatus } from "@/hooks/useSystemStatus";
 
@@ -63,40 +65,32 @@ export function ResourceSettingsPanel() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Resource Settings</h2>
-        <Badge variant={status?.running ? "default" : "secondary"}>
-          {status?.running ? "Running" : "Stopped"}
-        </Badge>
-      </div>
+      <PageHeader
+        title="Resources"
+        subtitle={`Host: ${maxCpus} CPUs, ${maxMemoryGib} GiB memory`}
+        actions={
+          <Badge variant={status?.running ? "default" : "secondary"}>
+            {status?.running ? "Running" : "Stopped"}
+          </Badge>
+        }
+      />
 
-      <p className="text-xs text-muted-foreground">
-        Host: {maxCpus} CPUs, {maxMemoryGib} GiB memory
-      </p>
+      <FormSection
+        title="Container Defaults"
+        description="Default resource limits for running containers."
+      >
+        <CpuSlider value={containerCpus} onChange={setContainerCpus} maxCpus={maxCpus} />
+        <MemorySlider value={containerMemory} onChange={setContainerMemory} maxMemoryGiB={maxMemoryGib} />
+      </FormSection>
 
-      <div className="space-y-5">
-        {/* Container Resources */}
-        <div className="glass-panel rounded-lg p-4 space-y-4">
-          <h3 className="text-sm font-semibold">Container Defaults</h3>
-          <CpuSlider value={containerCpus} onChange={setContainerCpus} maxCpus={maxCpus} />
-          <MemorySlider value={containerMemory} onChange={setContainerMemory} maxMemoryGiB={maxMemoryGib} />
-          <p className="text-[10px] text-muted-foreground">
-            Default resource limits for running containers.
-          </p>
-        </div>
+      <FormSection
+        title="Builder Defaults"
+        description="Default resource limits for building images."
+      >
+        <CpuSlider value={buildCpus} onChange={setBuildCpus} maxCpus={maxCpus} />
+        <MemorySlider value={buildMemory} onChange={setBuildMemory} maxMemoryGiB={maxMemoryGib} />
+      </FormSection>
 
-        {/* Build Resources */}
-        <div className="glass-panel rounded-lg p-4 space-y-4">
-          <h3 className="text-sm font-semibold">Builder Defaults</h3>
-          <CpuSlider value={buildCpus} onChange={setBuildCpus} maxCpus={maxCpus} />
-          <MemorySlider value={buildMemory} onChange={setBuildMemory} maxMemoryGiB={maxMemoryGib} />
-          <p className="text-[10px] text-muted-foreground">
-            Default resource limits for building images.
-          </p>
-        </div>
-      </div>
-
-      {/* Apply Button */}
       <div className="space-y-2">
         <Button
           onClick={handleApply}

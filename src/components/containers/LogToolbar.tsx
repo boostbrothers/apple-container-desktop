@@ -8,6 +8,8 @@ interface LogToolbarProps {
   onFilterChange: (value: string) => void;
   showingCount: number;
   totalCount: number;
+  wrap: boolean;
+  onWrapChange: (value: boolean) => void;
   searchOpen: boolean;
   onSearchToggle: () => void;
   searchQuery: string;
@@ -28,6 +30,8 @@ export function LogToolbar({
   onFilterChange,
   showingCount,
   totalCount,
+  wrap,
+  onWrapChange,
   searchOpen,
   onSearchToggle,
   searchQuery,
@@ -66,9 +70,9 @@ export function LogToolbar({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1.5 flex-1 min-w-0 max-w-sm">
-          <span className="text-xs text-zinc-400 shrink-0">Filter:</span>
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-1 min-w-[200px] max-w-sm">
+          <span className="text-xs text-muted-foreground shrink-0">Filter:</span>
           <Input
             value={filter}
             onChange={(e) => onFilterChange(e.target.value)}
@@ -87,9 +91,15 @@ export function LogToolbar({
             </Button>
           )}
         </div>
-        <span className="text-xs text-zinc-500 tabular-nums">
+
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums shrink-0">
           {showingCount.toLocaleString()} / {totalCount.toLocaleString()}
         </span>
+        <ToggleChip
+          label="Wrap"
+          active={wrap}
+          onToggle={() => onWrapChange(!wrap)}
+        />
         <Button
           variant="ghost"
           size="sm"
@@ -141,7 +151,7 @@ export function LogToolbar({
             }}
             autoFocus
           />
-          <span className="text-xs text-zinc-500 tabular-nums shrink-0">
+          <span className="text-xs text-muted-foreground tabular-nums shrink-0">
             {matchCount === 0 ? "0 / 0" : `${activeIndex + 1} / ${matchCount}`}
           </span>
           <Button
@@ -176,5 +186,22 @@ export function LogToolbar({
         </div>
       )}
     </div>
+  );
+}
+
+function ToggleChip({ label, active, onToggle }: { label: string; active: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={active}
+      className={
+        active
+          ? "inline-flex h-7 items-center rounded-md border border-transparent bg-primary/15 px-2.5 text-[11px] font-medium text-primary hover:bg-primary/20"
+          : "inline-flex h-7 items-center rounded-md border border-[var(--glass-border)] bg-[var(--glass-bg)] px-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+      }
+    >
+      {label}
+    </button>
   );
 }

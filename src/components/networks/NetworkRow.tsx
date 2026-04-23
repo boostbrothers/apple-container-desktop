@@ -1,41 +1,52 @@
-import { Button } from "@/components/ui/button";
+import { Trash2 } from "lucide-react";
+import { ListRow } from "@/components/ui/list-row";
 import { Badge } from "@/components/ui/badge";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import type { Network } from "../../types";
 import { useRemoveNetwork } from "../../hooks/useNetworks";
 
 interface NetworkRowProps {
   network: Network;
+  compact?: boolean;
 }
 
-const DEFAULT_NETWORKS = ["bridge", "host", "none"];
+const DEFAULT_NETWORKS = ["default"];
 
-export function NetworkRow({ network }: NetworkRowProps) {
+export function NetworkRow({ network, compact }: NetworkRowProps) {
   const remove = useRemoveNetwork();
   const isDefault = DEFAULT_NETWORKS.includes(network.name);
 
   return (
-    <div className="glass-card flex items-center gap-3 px-4 py-3">
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-sm truncate">{network.name}</span>
-          <Badge variant="outline" className="text-xs">{network.driver}</Badge>
-          {network.internal && <Badge variant="secondary" className="text-xs">Internal</Badge>}
-          {network.ipv6 && <Badge variant="secondary" className="text-xs">IPv6</Badge>}
-        </div>
-        <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+    <ListRow
+      compact={compact}
+      title={network.name}
+      badges={
+        <>
+          <Badge variant="outline" className="text-[10px]">{network.driver}</Badge>
+          {network.internal && <Badge variant="secondary" className="text-[10px]">Internal</Badge>}
+          {network.ipv6 && <Badge variant="secondary" className="text-[10px]">IPv6</Badge>}
+          {isDefault && <Badge variant="secondary" className="text-[10px]">Default</Badge>}
+        </>
+      }
+      meta={
+        <>
           <span>{network.scope}</span>
-          <span>{network.id.slice(0, 12)}</span>
-        </div>
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="text-destructive"
-        onClick={() => remove.mutate(network.id)}
-        disabled={remove.isPending || isDefault}
-      >
-        Remove
-      </Button>
-    </div>
+          <span className="font-mono">{network.id.slice(0, 12)}</span>
+        </>
+      }
+      actions={
+        <OverflowMenu
+          items={[
+            {
+              label: "Remove",
+              icon: <Trash2 />,
+              destructive: true,
+              disabled: remove.isPending || isDefault,
+              onSelect: () => remove.mutate(network.id),
+            },
+          ]}
+        />
+      }
+    />
   );
 }

@@ -1,47 +1,58 @@
+import { Network as NetworkIcon, Sparkles } from "lucide-react";
 import { useNetworks, usePruneNetworks } from "../../hooks/useNetworks";
 import { NetworkRow } from "./NetworkRow";
 import { NetworkCreate } from "./NetworkCreate";
-import { DnsDomains } from "./DnsDomains";
-import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionCard } from "@/components/ui/section-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 
 export function NetworkList() {
   const { data: networks, isLoading, error } = useNetworks();
   const prune = usePruneNetworks();
 
-  return (
-    <div className="space-y-6">
-      {/* DNS Domains */}
-      <div className="glass-panel rounded-lg p-4">
-        <DnsDomains />
-      </div>
+  const subtitle = networks ? `${networks.length} networks` : undefined;
 
-      {/* Networks */}
-      <div>
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold">Networks</h1>
-            {networks && (
-              <p className="text-xs text-muted-foreground">{networks.length} networks</p>
-            )}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-destructive"
-            onClick={() => prune.mutate()}
-            disabled={prune.isPending}
-          >
-            {prune.isPending ? "Pruning..." : "Prune Unused"}
-          </Button>
-        </div>
-        <div className="mb-4"><NetworkCreate /></div>
-        {isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-        {error && <p className="text-sm text-destructive">Failed to load networks.</p>}
-        <div className="flex flex-col gap-2">
-          {networks?.map((network) => <NetworkRow key={network.id} network={network} />)}
-          {networks?.length === 0 && !isLoading && <p className="text-sm text-muted-foreground">No networks found.</p>}
-        </div>
-      </div>
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Networks"
+        subtitle={subtitle}
+        actions={
+          <OverflowMenu
+            items={[
+              {
+                label: prune.isPending ? "Pruning…" : "Prune unused",
+                icon: <Sparkles />,
+                destructive: true,
+                disabled: prune.isPending,
+                onSelect: () => prune.mutate(),
+              },
+            ]}
+          />
+        }
+      />
+
+      <NetworkCreate />
+
+      {isLoading && <p className="hig-callout text-muted-foreground">Loading…</p>}
+      {error && <p className="hig-callout text-destructive">Failed to load networks.</p>}
+
+      {networks && networks.length > 0 && (
+        <SectionCard>
+          {networks.map((network) => (
+            <NetworkRow key={network.id} network={network} compact />
+          ))}
+        </SectionCard>
+      )}
+
+      {networks && networks.length === 0 && !isLoading && (
+        <EmptyState
+          icon={<NetworkIcon />}
+          title="No networks yet"
+          description="The built-in `default` vmnet network is managed by Apple Container."
+        />
+      )}
     </div>
   );
 }

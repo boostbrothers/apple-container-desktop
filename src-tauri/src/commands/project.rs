@@ -144,8 +144,149 @@ pub fn load_projects() -> Result<Vec<Project>, String> {
     }
     let content =
         std::fs::read_to_string(&path).map_err(|e| format!("Failed to read config: {}", e))?;
-    let config: ProjectsConfig =
+    let mut config: ProjectsConfig =
         serde_json::from_str(&content).map_err(|e| format!("Failed to parse config: {}", e))?;
+
+    // Legacy migration: ensure every project has a default service, then move
+    // any project-level inheritable defaults into that service so the data
+    // survives the removal of the shared-defaults UI.
+    let mut needs_save = false;
+    for project in &mut config.projects {
+        // Backfill is_default for services previously identified only by name.
+        let has_flag = project.services.iter().any(|s| s.is_default);
+        if !has_flag {
+            if let Some(svc) = project.services.iter_mut().find(|s| s.name == "default") {
+                svc.is_default = true;
+                needs_save = true;
+            }
+        }
+
+        // If no service is marked as default, elevate the first service.
+        // If there are no services at all, fall through to create one.
+        if !project.services.is_empty()
+            && !project.services.iter().any(|s| s.is_default)
+        {
+            project.services[0].is_default = true;
+            needs_save = true;
+        }
+
+        let has_default = project.services.iter().any(|s| s.is_default);
+
+        if project.services.is_empty() || !has_default {
+            let default_service = Service {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: "default".to_string(),
+                is_default: true,
+                image: project.image.clone(),
+                dockerfile: project.dockerfile.clone(),
+                ports: project.ports.clone(),
+                volumes: if project.volumes.is_empty() {
+                    None
+                } else {
+                    Some(project.volumes.clone())
+                },
+                working_dir: project.working_dir.clone(),
+                startup_command: project.startup_command.clone(),
+                remote_debug: if project.remote_debug {
+                    Some(true)
+                } else {
+                    None
+                },
+                debug_port: Some(project.debug_port),
+                env_vars: Vec::new(),
+                env_binding: project.env_binding.clone(),
+                network: project.network.clone(),
+                restart: None,
+                depends_on: Vec::new(),
+                cpus: project.cpus.clone(),
+                memory: project.memory.clone(),
+            };
+            project.services.insert(0, default_service);
+            needs_save = true;
+        }
+
+        // If the default service exists but doesn't yet hold the values that
+        // used to live on the project, carry them over. Never overwrite a
+        // setting the service has already configured explicitly.
+        if let Some(svc) = project.services.iter_mut().find(|s| s.is_default) {
+            if svc.image.is_none() && project.image.is_some() {
+                svc.image = project.image.clone();
+                needs_save = true;
+            }
+            if svc.dockerfile.is_none() && project.dockerfile.is_some() {
+                svc.dockerfile = project.dockerfile.clone();
+                needs_save = true;
+            }
+            if svc.ports.is_empty() && !project.ports.is_empty() {
+                svc.ports = project.ports.clone();
+                needs_save = true;
+            }
+            if svc.volumes.is_none() && !project.volumes.is_empty() {
+                svc.volumes = Some(project.volumes.clone());
+                needs_save = true;
+            }
+            if svc.working_dir.is_none() && project.working_dir.is_some() {
+                svc.working_dir = project.working_dir.clone();
+                needs_save = true;
+            }
+            if svc.startup_command.is_none() && project.startup_command.is_some() {
+                svc.startup_command = project.startup_command.clone();
+                needs_save = true;
+            }
+            if svc.remote_debug.is_none() && project.remote_debug {
+                svc.remote_debug = Some(true);
+                needs_save = true;
+            }
+            if svc.network.is_none() && project.network.is_some() {
+                svc.network = project.network.clone();
+                needs_save = true;
+            }
+            if svc.cpus.is_none() && project.cpus.is_some() {
+                svc.cpus = project.cpus.clone();
+                needs_save = true;
+            }
+            if svc.memory.is_none() && project.memory.is_some() {
+                svc.memory = project.memory.clone();
+                needs_save = true;
+            }
+            if svc.env_binding.profile_id.is_none()
+                && project.env_binding.profile_id.is_some()
+            {
+                svc.env_binding = project.env_binding.clone();
+                needs_save = true;
+            }
+        }
+
+        // Clear the project-level fields now that they live on services.
+        if project.image.is_some()
+            || project.dockerfile.is_some()
+            || !project.ports.is_empty()
+            || !project.volumes.is_empty()
+            || project.working_dir.is_some()
+            || project.startup_command.is_some()
+            || project.remote_debug
+            || project.network.is_some()
+            || project.cpus.is_some()
+            || project.memory.is_some()
+        {
+            project.image = None;
+            project.dockerfile = None;
+            project.ports.clear();
+            project.volumes.clear();
+            project.working_dir = None;
+            project.startup_command = None;
+            project.remote_debug = false;
+            project.network = None;
+            project.cpus = None;
+            project.memory = None;
+            needs_save = true;
+        }
+    }
+
+    if needs_save {
+        let _ = save_projects(&config.projects);
+    }
+
     Ok(config.projects)
 }
 
@@ -168,9 +309,10 @@ pub fn find_project(projects: &[Project], id: &str) -> Result<Project, String> {
         .ok_or_else(|| "Project not found".to_string())
 }
 
-/// Resolve environment variables for a project from the global env store.
-fn resolve_project_env(project: &Project) -> Result<Vec<(String, String)>, String> {
-    let binding = &project.env_binding;
+/// Resolve environment variables from the global env store based on an
+/// arbitrary binding. Used for both project-scoped (legacy) and
+/// service-scoped bindings.
+fn resolve_env_binding(binding: &ProjectEnvBinding) -> Result<Vec<(String, String)>, String> {
     let profile_id = match &binding.profile_id {
         Some(id) => id.clone(),
         None => return Ok(Vec::new()),
@@ -191,6 +333,11 @@ fn resolve_project_env(project: &Project) -> Result<Vec<(String, String)>, Strin
         .collect();
 
     Ok(selected)
+}
+
+/// Legacy helper kept for the single-service (dockerfile_up) path.
+fn resolve_project_env(project: &Project) -> Result<Vec<(String, String)>, String> {
+    resolve_env_binding(&project.env_binding)
 }
 
 pub async fn get_project_status(project: Project) -> ProjectWithStatus {
@@ -358,6 +505,27 @@ pub async fn add_project(
         return Err("This project path is already registered".to_string());
     }
 
+    let default_service = Service {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "default".to_string(),
+        is_default: true,
+        image: None,
+        dockerfile: dockerfile.clone(),
+        ports: Vec::new(),
+        volumes: None,
+        working_dir: None,
+        startup_command: None,
+        remote_debug: None,
+        debug_port: None,
+        env_vars: Vec::new(),
+        env_binding: ProjectEnvBinding::default(),
+        network: None,
+        restart: None,
+        depends_on: Vec::new(),
+        cpus: None,
+        memory: None,
+    };
+
     let project = Project {
         id: uuid::Uuid::new_v4().to_string(),
         name,
@@ -365,9 +533,11 @@ pub async fn add_project(
         project_type: "dockerfile".to_string(),
         env_vars: Vec::new(),
         dotenv_path: None,
+        // Project-level inheritable fields are retained in the struct for
+        // backwards compatibility but are no longer used by the runtime or UI.
         remote_debug: false,
         debug_port: 9229,
-        dockerfile,
+        dockerfile: None,
         env_command: None,
         ports: Vec::new(),
         startup_command: None,
@@ -382,10 +552,10 @@ pub async fn add_project(
         network: None,
         init_commands: Vec::new(),
         volumes: Vec::new(),
-        watch_mode: true,
+        working_dir: None,
         cpus: None,
         memory: None,
-        services: Vec::new(),
+        services: vec![default_service],
         project_networks: Vec::new(),
         named_volumes: Vec::new(),
     };
@@ -562,20 +732,13 @@ pub async fn project_up(app: AppHandle, id: String) -> Result<(), String> {
         }
     }
 
-    // Create compose-level networks
+    // Create compose-level networks.
+    // Apple Container's `network create` does not accept --driver; the
+    // `driver` field on ProjectNetwork is preserved only for compose YAML
+    // import/export roundtrip and is intentionally not forwarded.
     for net in &project.project_networks {
         let _ = app.emit(&event_name, format!("Creating network: {}", net.name));
-        let mut args = vec!["network", "create"];
-        let driver_val;
-        if let Some(ref d) = net.driver {
-            if !d.is_empty() && d != "bridge" {
-                driver_val = d.clone();
-                args.push("--driver");
-                args.push(&driver_val);
-            }
-        }
-        args.push(&net.name);
-        let _ = CliExecutor::run(container_cmd(), &args).await;
+        let _ = CliExecutor::run(container_cmd(), &["network", "create", &net.name]).await;
     }
 
     // Create compose-level volumes
@@ -594,13 +757,18 @@ pub async fn project_up(app: AppHandle, id: String) -> Result<(), String> {
         let _ = CliExecutor::run(container_cmd(), &args).await;
     }
 
-    if project.services.is_empty() {
-        dockerfile_up(&app, &project, &event_name).await?;
+    let result = if project.services.is_empty() {
+        dockerfile_up(&app, &project, &event_name).await
     } else {
-        multi_service_up(&app, &project, &event_name).await?;
+        multi_service_up(&app, &project, &event_name).await
+    };
+
+    if let Err(ref err) = result {
+        let _ = app.emit(&event_name, format!("[error] {}", err));
+        let _ = app.emit(&event_name, "[done]");
     }
 
-    Ok(())
+    result
 }
 
 async fn run_init_commands(
@@ -646,15 +814,7 @@ async fn run_init_commands(
 fn build_volume_args(project: &Project) -> Vec<String> {
     let mut args = Vec::new();
 
-    // Watch mode: mount workspace → /app
-    if project.watch_mode {
-        args.push("-v".to_string());
-        args.push(format!("{}:/app", project.workspace_path));
-        args.push("-w".to_string());
-        args.push("/app".to_string());
-    }
-
-    // Additional volume mounts
+    // Additional volume mounts (watch mode no longer implies volume mount)
     for vol in &project.volumes {
         if vol.source.trim().is_empty() || vol.target.trim().is_empty() {
             continue;
@@ -712,8 +872,16 @@ async fn dockerfile_up(
         format!("com.acd.project={}", project.name),
     ];
 
-    // Volume mounts (watch mode + additional)
+    // Volume mounts
     run_args.extend(build_volume_args(project));
+
+    // Working directory (applies inside the container)
+    if let Some(ref wd) = project.working_dir {
+        if !wd.trim().is_empty() {
+            run_args.push("-w".to_string());
+            run_args.push(wd.trim().to_string());
+        }
+    }
 
     // Resource limits (CPU / Memory)
     if let Some(ref c) = project.cpus {
@@ -840,7 +1008,7 @@ pub async fn project_stop(id: String) -> Result<(), String> {
     let projects = load_projects()?;
     let project = find_project(&projects, &id)?;
 
-    // Unregister restart monitors before stopping
+    // Unregister restart monitors before stopping containers
     stop_restart_monitors_for_project(&project);
 
     let prefix = project.id.chars().take(8).collect::<String>();
@@ -1020,12 +1188,20 @@ pub async fn project_rebuild(app: AppHandle, id: String) -> Result<(), String> {
     // Stop first
     let _ = project_stop(id.clone()).await;
 
-    // Then rebuild
-    if project.services.is_empty() {
+    // Then rebuild — surface errors to the log stream so the user has
+    // visibility when a service fails mid-build.
+    let result = if project.services.is_empty() {
         dockerfile_up(&app, &project, &event_name).await
     } else {
         multi_service_up(&app, &project, &event_name).await
+    };
+
+    if let Err(ref err) = result {
+        let _ = app.emit(&event_name, format!("[error] {}", err));
+        let _ = app.emit(&event_name, "[done]");
     }
+
+    result
 }
 
 // ─── Multi-service support ──────────────────────────────────────────────────
@@ -1037,7 +1213,7 @@ struct ResolvedService {
     dockerfile: Option<String>,
     ports: Vec<String>,
     volumes: Vec<VolumeMount>,
-    watch_mode: bool,
+    working_dir: Option<String>,
     startup_command: Option<String>,
     remote_debug: bool,
     debug_port: u16,
@@ -1048,35 +1224,27 @@ struct ResolvedService {
     memory: Option<String>,
 }
 
-fn resolve_service(project: &Project, svc: &Service) -> ResolvedService {
-    // Merge env_vars: project first, service overrides by key
-    let mut env_map: std::collections::HashMap<String, &EnvVarEntry> =
-        std::collections::HashMap::new();
-    for var in &project.env_vars {
-        if var.profile == project.active_profile {
-            env_map.insert(var.key.clone(), var);
-        }
-    }
-    for var in &svc.env_vars {
-        env_map.insert(var.key.clone(), var);
-    }
-    let merged_env: Vec<EnvVarEntry> = env_map.into_values().cloned().collect();
+fn resolve_service(_project: &Project, svc: &Service) -> ResolvedService {
+    // Services own every aspect of their runtime configuration. Project
+    // fields are never inherited — the default service already received
+    // any legacy values during `load_projects` migration.
+    let merged_env: Vec<EnvVarEntry> = svc.env_vars.clone();
 
     ResolvedService {
         name: svc.name.clone(),
         image: svc.image.clone(),
-        dockerfile: svc.dockerfile.clone().or_else(|| project.dockerfile.clone()),
+        dockerfile: svc.dockerfile.clone(),
         ports: svc.ports.clone(),
-        volumes: svc.volumes.clone().unwrap_or_else(|| project.volumes.clone()),
-        watch_mode: svc.watch_mode.unwrap_or(project.watch_mode),
+        volumes: svc.volumes.clone().unwrap_or_default(),
+        working_dir: svc.working_dir.clone(),
         startup_command: svc.startup_command.clone(),
-        remote_debug: svc.remote_debug.unwrap_or(project.remote_debug),
-        debug_port: svc.debug_port.unwrap_or(project.debug_port),
+        remote_debug: svc.remote_debug.unwrap_or(false),
+        debug_port: svc.debug_port.unwrap_or(9229),
         env_vars: merged_env,
-        network: svc.network.clone().or_else(|| project.network.clone()),
+        network: svc.network.clone(),
         restart: svc.restart.clone(),
-        cpus: svc.cpus.clone().or_else(|| project.cpus.clone()),
-        memory: svc.memory.clone().or_else(|| project.memory.clone()),
+        cpus: svc.cpus.clone(),
+        memory: svc.memory.clone(),
     }
 }
 
@@ -1141,167 +1309,207 @@ async fn multi_service_up(
 
     // 3. Start each service in dependency order
     for svc in &ordered {
-        let resolved = resolve_service(project, svc);
-        let container_name = resolved.name.clone();
+        run_single_service(app, project, svc, event_name).await?;
+    }
 
-        let _ = app.emit(event_name, format!("── Service: {} ──", resolved.name));
+    let _ = app.emit(event_name, "[done]");
+    Ok(())
+}
 
-        // Resolve image
-        let image_tag = if let Some(ref img) = resolved.image {
-            if !img.trim().is_empty() {
-                let _ = app.emit(
-                    event_name,
-                    format!("[{}] Using image: {}", resolved.name, img),
-                );
-                img.trim().to_string()
-            } else {
-                build_service_image(app, project, &resolved, event_name).await?
-            }
-        } else {
-            build_service_image(app, project, &resolved, event_name).await?
-        };
+async fn run_single_service(
+    app: &AppHandle,
+    project: &Project,
+    svc: &Service,
+    event_name: &str,
+) -> Result<(), String> {
+    let resolved = resolve_service(project, svc);
+    let container_name = resolved.name.clone();
 
-        // Remove existing container
-        let _ = CliExecutor::run(container_cmd(), &["rm", "-f", &container_name]).await;
+    let _ = app.emit(event_name, format!("── Service: {} ──", resolved.name));
 
-        // Build run args
-        let mut run_args = vec![
-            "run".to_string(),
-            "-d".to_string(),
-            "--name".to_string(),
-            container_name.clone(),
-            "--label".to_string(),
-            format!("com.acd.project={}", project.name),
-        ];
-
-        // Volume mounts
-        if resolved.watch_mode {
-            run_args.push("-v".to_string());
-            run_args.push(format!("{}:/app", project.workspace_path));
-            run_args.push("-w".to_string());
-            run_args.push("/app".to_string());
-        }
-        for vol in &resolved.volumes {
-            if vol.source.trim().is_empty() || vol.target.trim().is_empty() {
-                continue;
-            }
-            run_args.push("-v".to_string());
-            let mut mount_str = format!("{}:{}", vol.source.trim(), vol.target.trim());
-            if vol.readonly {
-                mount_str.push_str(":ro");
-            }
-            run_args.push(mount_str);
-        }
-
-        // Resource limits (CPU / Memory)
-        if let Some(ref c) = resolved.cpus {
-            if !c.is_empty() {
-                run_args.push("--cpus".to_string());
-                run_args.push(c.clone());
-            }
-        }
-        if let Some(ref m) = resolved.memory {
-            if !m.is_empty() {
-                run_args.push("--memory".to_string());
-                run_args.push(m.clone());
-            }
-        }
-
-        // Network
-        if let Some(ref net) = resolved.network {
-            if !net.trim().is_empty() {
-                run_args.push("--network".to_string());
-                run_args.push(net.trim().to_string());
-            }
-        }
-
-        // Env vars (resolved/merged)
-        for var in &resolved.env_vars {
-            let value = if var.secret && crate::crypto::is_encrypted(&var.value) {
-                crate::crypto::decrypt(&var.value)?
-            } else {
-                var.value.clone()
-            };
-            run_args.push("-e".to_string());
-            run_args.push(format!("{}={}", var.key, value));
-        }
-
-        // Global env store vars
-        let global_pairs = resolve_project_env(project)?;
-        for (key, value) in &global_pairs {
-            run_args.push("-e".to_string());
-            run_args.push(format!("{}={}", key, value));
-        }
-
-        // Ports
-        for port in &resolved.ports {
-            if !port.trim().is_empty() {
-                run_args.push("-p".to_string());
-                run_args.push(port.trim().to_string());
-            }
-        }
-
-        // Debug port
-        if resolved.remote_debug {
-            run_args.push("-p".to_string());
-            run_args.push(format!("{}:{}", resolved.debug_port, resolved.debug_port));
-        }
-
-        run_args.push(image_tag);
-
-        // Startup command
-        if let Some(ref cmd) = resolved.startup_command {
-            if !cmd.trim().is_empty() {
-                for part in cmd.split_whitespace() {
-                    run_args.push(part.to_string());
-                }
-            }
-        }
-
-        let _ = app.emit(
-            event_name,
-            format!("[{}] Starting container...", resolved.name),
-        );
-
-        let str_args: Vec<&str> = run_args.iter().map(|s| s.as_str()).collect();
-        let mut run_child = Command::new(container_cmd())
-            .args(&str_args)
-            .env("PATH", &*EXTENDED_PATH)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| {
-                format!(
-                    "Failed to spawn container run for {}: {}",
-                    resolved.name, e
-                )
-            })?;
-
-        stream_child_output(app, &mut run_child, event_name).await?;
-
-        let run_status = run_child
-            .wait()
-            .await
-            .map_err(|e| format!("Failed to wait: {}", e))?;
-
-        if !run_status.success() {
+    // Resolve image
+    let image_tag = if let Some(ref img) = resolved.image {
+        if !img.trim().is_empty() {
             let _ = app.emit(
                 event_name,
-                format!("[{}] Container run failed!", resolved.name),
+                format!("[{}] Using image: {}", resolved.name, img),
             );
+            img.trim().to_string()
         } else {
-            let _ = app.emit(event_name, format!("[{}] Started.", resolved.name));
+            build_service_image(app, project, &resolved, event_name).await?
+        }
+    } else {
+        build_service_image(app, project, &resolved, event_name).await?
+    };
 
-            // Register restart monitor if policy is set
-            if let Some(ref restart) = resolved.restart {
-                if !restart.is_empty() && restart != "no" {
-                    spawn_restart_monitor(container_name.clone(), restart.clone());
+    // Remove existing container
+    let _ = CliExecutor::run(container_cmd(), &["rm", "-f", &container_name]).await;
+
+    // Build run args
+    let mut run_args = vec![
+        "run".to_string(),
+        "-d".to_string(),
+        "--name".to_string(),
+        container_name.clone(),
+        "--label".to_string(),
+        format!("com.acd.project={}", project.name),
+    ];
+
+    // Volume mounts (watch mode no longer implies volume mount)
+    for vol in &resolved.volumes {
+        if vol.source.trim().is_empty() || vol.target.trim().is_empty() {
+            continue;
+        }
+        run_args.push("-v".to_string());
+        let mut mount_str = format!("{}:{}", vol.source.trim(), vol.target.trim());
+        if vol.readonly {
+            mount_str.push_str(":ro");
+        }
+        run_args.push(mount_str);
+    }
+
+    // Working directory (applies inside the container)
+    if let Some(ref wd) = resolved.working_dir {
+        if !wd.trim().is_empty() {
+            run_args.push("-w".to_string());
+            run_args.push(wd.trim().to_string());
+        }
+    }
+
+    // Resource limits (CPU / Memory)
+    if let Some(ref c) = resolved.cpus {
+        if !c.is_empty() {
+            run_args.push("--cpus".to_string());
+            run_args.push(c.clone());
+        }
+    }
+    if let Some(ref m) = resolved.memory {
+        if !m.is_empty() {
+            run_args.push("--memory".to_string());
+            run_args.push(m.clone());
+        }
+    }
+
+    // Network
+    if let Some(ref net) = resolved.network {
+        if !net.trim().is_empty() {
+            run_args.push("--network".to_string());
+            run_args.push(net.trim().to_string());
+        }
+    }
+
+    // Env vars (resolved/merged). Decryption failures are surfaced as warnings
+    // so a stale secret does not silently abort the whole service start.
+    for var in &resolved.env_vars {
+        let value = if var.secret && crate::crypto::is_encrypted(&var.value) {
+            match crate::crypto::decrypt(&var.value) {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = app.emit(
+                        event_name,
+                        format!(
+                            "[{}] Warning: failed to decrypt env '{}' ({}); skipping.",
+                            resolved.name, var.key, e
+                        ),
+                    );
+                    continue;
                 }
+            }
+        } else {
+            var.value.clone()
+        };
+        run_args.push("-e".to_string());
+        run_args.push(format!("{}={}", var.key, value));
+    }
+
+    // Global env store vars — each service binds its own profile. Missing
+    // profile / decryption issues degrade to a warning so the container can
+    // still start without the global vars.
+    match resolve_env_binding(&svc.env_binding) {
+        Ok(pairs) => {
+            for (key, value) in &pairs {
+                run_args.push("-e".to_string());
+                run_args.push(format!("{}={}", key, value));
+            }
+        }
+        Err(e) => {
+            let _ = app.emit(
+                event_name,
+                format!(
+                    "[{}] Warning: could not resolve global env: {}. Starting without global vars.",
+                    resolved.name, e
+                ),
+            );
+        }
+    }
+
+    // Ports
+    for port in &resolved.ports {
+        if !port.trim().is_empty() {
+            run_args.push("-p".to_string());
+            run_args.push(port.trim().to_string());
+        }
+    }
+
+    // Debug port
+    if resolved.remote_debug {
+        run_args.push("-p".to_string());
+        run_args.push(format!("{}:{}", resolved.debug_port, resolved.debug_port));
+    }
+
+    run_args.push(image_tag);
+
+    // Startup command
+    if let Some(ref cmd) = resolved.startup_command {
+        if !cmd.trim().is_empty() {
+            for part in cmd.split_whitespace() {
+                run_args.push(part.to_string());
             }
         }
     }
 
-    let _ = app.emit(event_name, "[done]");
+    let _ = app.emit(
+        event_name,
+        format!("[{}] Starting container...", resolved.name),
+    );
+
+    let str_args: Vec<&str> = run_args.iter().map(|s| s.as_str()).collect();
+    let mut run_child = Command::new(container_cmd())
+        .args(&str_args)
+        .env("PATH", &*EXTENDED_PATH)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            format!(
+                "Failed to spawn container run for {}: {}",
+                resolved.name, e
+            )
+        })?;
+
+    stream_child_output(app, &mut run_child, event_name).await?;
+
+    let run_status = run_child
+        .wait()
+        .await
+        .map_err(|e| format!("Failed to wait: {}", e))?;
+
+    if !run_status.success() {
+        let _ = app.emit(
+            event_name,
+            format!("[{}] Container run failed!", resolved.name),
+        );
+    } else {
+        let _ = app.emit(event_name, format!("[{}] Started.", resolved.name));
+
+        // Register restart monitor if policy is set
+        if let Some(ref restart) = resolved.restart {
+            if !restart.is_empty() && restart != "no" {
+                spawn_restart_monitor(container_name.clone(), restart.clone());
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -1468,7 +1676,16 @@ pub async fn remove_service(
         .find(|p| p.id == project_id)
         .ok_or("Project not found")?;
 
-    // Stop the service container if running
+    // The default service is the project's anchor — refuse to remove it.
+    if project
+        .services
+        .iter()
+        .any(|s| s.id == service_id && s.is_default)
+    {
+        return Err("The default service cannot be removed.".to_string());
+    }
+
+    // Stop the service container
     if let Some(svc) = project.services.iter().find(|s| s.id == service_id) {
         let container_name = svc.name.clone();
         let _ = CliExecutor::run(container_cmd(), &["rm", "-f", &container_name]).await;
@@ -1627,18 +1844,25 @@ pub async fn import_compose(
                 svc_val.get("mem_limit").and_then(|v| v.as_str()).map(|s| s.to_string())
             });
 
+        let working_dir = svc_val
+            .get("working_dir")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+
         new_services.push(Service {
             id: uuid::Uuid::new_v4().to_string(),
             name,
+            is_default: false,
             image,
             dockerfile,
             ports,
             volumes,
-            watch_mode: None,
+            working_dir,
             startup_command,
             remote_debug: None,
             debug_port: None,
             env_vars,
+            env_binding: ProjectEnvBinding::default(),
             network,
             restart,
             depends_on,
@@ -1708,6 +1932,12 @@ pub async fn import_compose(
         .unwrap_or_default();
 
     project.services = new_services;
+    // Every project must retain a default service after import.
+    if !project.services.iter().any(|s| s.is_default) {
+        if let Some(first) = project.services.first_mut() {
+            first.is_default = true;
+        }
+    }
     project.project_networks = project_networks;
     project.named_volumes = named_volumes;
     let project_clone = project.clone();
@@ -1794,6 +2024,7 @@ pub async fn export_compose(project_id: String, file_path: String) -> Result<(),
         vec![Service {
             id: project.id.clone(),
             name: project.name.clone(),
+            is_default: true,
             image: project.image.clone(),
             dockerfile: project.dockerfile.clone(),
             ports: project.ports.clone(),
@@ -1802,11 +2033,12 @@ pub async fn export_compose(project_id: String, file_path: String) -> Result<(),
             } else {
                 Some(project.volumes.clone())
             },
-            watch_mode: Some(project.watch_mode),
+            working_dir: project.working_dir.clone(),
             startup_command: project.startup_command.clone(),
             remote_debug: Some(project.remote_debug),
             debug_port: Some(project.debug_port),
             env_vars: project.env_vars.clone(),
+            env_binding: project.env_binding.clone(),
             network: project.network.clone(),
             restart: None,
             depends_on: vec![],
@@ -1891,6 +2123,15 @@ pub async fn export_compose(project_id: String, file_path: String) -> Result<(),
                 serde_yaml::Value::String("command".to_string()),
                 serde_yaml::Value::String(cmd.clone()),
             );
+        }
+
+        if let Some(ref wd) = svc.working_dir {
+            if !wd.trim().is_empty() {
+                svc_map.insert(
+                    serde_yaml::Value::String("working_dir".to_string()),
+                    serde_yaml::Value::String(wd.clone()),
+                );
+            }
         }
 
         if let Some(ref net) = svc.network {

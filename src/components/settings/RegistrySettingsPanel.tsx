@@ -1,8 +1,19 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, X, LogIn, LogOut } from "lucide-react";
-import { useRegistrySettings, useRegistryLogin, useRegistryLogout } from "@/hooks/useRegistrySettings";
+import { Loader2, LogIn, LogOut, Server } from "lucide-react";
+import { PageHeader } from "@/components/ui/page-header";
+import { FormSection } from "@/components/ui/form-section";
+import { FormRow } from "@/components/ui/form-row";
+import { SectionCard } from "@/components/ui/section-card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ListRow } from "@/components/ui/list-row";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
+import {
+  useRegistrySettings,
+  useRegistryLogin,
+  useRegistryLogout,
+} from "@/hooks/useRegistrySettings";
 
 export function RegistrySettingsPanel() {
   const { data: settings, isLoading, error } = useRegistrySettings();
@@ -27,9 +38,8 @@ export function RegistrySettingsPanel() {
     );
   };
 
-  const handleLogout = (reg: string) => {
-    logoutMutation.mutate(reg);
-  };
+  const canSubmit =
+    registry.trim() && username.trim() && password.trim() && !loginMutation.isPending;
 
   if (isLoading) {
     return (
@@ -41,109 +51,136 @@ export function RegistrySettingsPanel() {
 
   if (error) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center hig-callout text-muted-foreground">
         Failed to load registry settings.
       </div>
     );
   }
 
+  const registries = settings?.registries ?? [];
+  const subtitle = registries.length
+    ? `${registries.length} signed in`
+    : "Manage registry sign-ins";
+
   return (
-    <div className="mx-auto max-w-lg space-y-6">
-      <h2 className="text-lg font-semibold">Registry Settings</h2>
+    <div className="mx-auto flex max-w-xl flex-col gap-5">
+      <PageHeader title="Registries" subtitle={subtitle} />
 
-      <div className="space-y-5">
-        {/* Default Domain */}
-        {settings?.default_domain && (
-          <div className="rounded-md bg-muted/20 px-3 py-2">
-            <div className="text-[10px] uppercase text-muted-foreground mb-1">
-              Default Registry
-            </div>
-            <div className="text-sm font-mono">{settings.default_domain}</div>
-          </div>
+      {settings?.default_domain && (
+        <FormSection title="Default registry" description="Used when an image reference omits a registry host.">
+          <FormRow label="Host" layout="inline">
+            <code className="font-mono hig-body">{settings.default_domain}</code>
+          </FormRow>
+        </FormSection>
+      )}
+
+      <section className="flex flex-col gap-3">
+        <header>
+          <h2 className="hig-title-3">Authenticated registries</h2>
+          <p className="mt-1 hig-callout text-muted-foreground">
+            Credentials stored by <code className="font-mono">container registry login</code>.
+          </p>
+        </header>
+        {registries.length > 0 ? (
+          <SectionCard>
+            {registries.map((entry) => (
+              <ListRow
+                key={entry.registry}
+                compact
+                leading={<Server className="h-4 w-4 text-muted-foreground" aria-hidden />}
+                title={<span className="font-mono">{entry.registry}</span>}
+                actions={
+                  <OverflowMenu
+                    items={[
+                      {
+                        label: logoutMutation.isPending ? "Signing out…" : "Sign out",
+                        icon: <LogOut />,
+                        destructive: true,
+                        disabled: logoutMutation.isPending,
+                        onSelect: () => logoutMutation.mutate(entry.registry),
+                      },
+                    ]}
+                  />
+                }
+              />
+            ))}
+          </SectionCard>
+        ) : (
+          <EmptyState
+            icon={<Server />}
+            title="No registries signed in"
+            description="Sign in to a private registry below to pull images that require authentication."
+          />
         )}
+        {logoutMutation.isError && (
+          <p className="hig-footnote text-destructive">{String(logoutMutation.error)}</p>
+        )}
+      </section>
 
-        {/* Authenticated Registries */}
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Authenticated Registries</label>
-          {settings?.registries && settings.registries.length > 0 ? (
-            <div className="space-y-1">
-              {settings.registries.map((entry, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <span className="glass-list-item flex-1 px-3 py-1.5 text-sm font-mono">
-                    {entry.registry}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => handleLogout(entry.registry)}
-                    disabled={logoutMutation.isPending}
-                    title="Logout"
-                  >
-                    <LogOut className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">No registries authenticated.</p>
-          )}
-        </div>
-
-        {/* Login to Registry */}
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Login to Registry</label>
+      <FormSection
+        title="Sign in to a registry"
+        description="Credentials are stored in the Apple Container CLI keychain, not in this app."
+      >
+        <FormRow label="Registry host" htmlFor="reg-host" description="Hostname, e.g. ghcr.io or 123456.dkr.ecr.us-east-1.amazonaws.com">
           <Input
-            placeholder="registry (e.g. ghcr.io)"
+            id="reg-host"
+            placeholder="ghcr.io"
             value={registry}
             onChange={(e) => setRegistry(e.target.value)}
             disabled={loginMutation.isPending}
           />
+        </FormRow>
+        <FormRow label="Username" htmlFor="reg-user">
           <Input
+            id="reg-user"
             placeholder="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={loginMutation.isPending}
+            autoComplete="username"
           />
+        </FormRow>
+        <FormRow
+          label="Password or access token"
+          htmlFor="reg-pass"
+          description="Personal access tokens are recommended over account passwords."
+        >
           <Input
+            id="reg-pass"
             type="password"
-            placeholder="password / token"
+            placeholder="••••••••"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={loginMutation.isPending}
             onKeyDown={(e) => e.key === "Enter" && handleLogin()}
+            autoComplete="current-password"
           />
-          <Button
-            onClick={handleLogin}
-            disabled={!registry.trim() || !username.trim() || !password.trim() || loginMutation.isPending}
-            className="w-full"
-          >
+        </FormRow>
+
+        <div className="flex items-center justify-end gap-3">
+          {loginMutation.isSuccess && (
+            <span className="hig-footnote text-[var(--status-running-text)]">Signed in</span>
+          )}
+          {loginMutation.isError && (
+            <span className="hig-footnote text-destructive">
+              {loginMutation.error?.message ?? "Sign-in failed"}
+            </span>
+          )}
+          <Button onClick={handleLogin} disabled={!canSubmit}>
             {loginMutation.isPending ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Logging in...
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                Signing in…
               </>
             ) : (
               <>
-                <LogIn className="mr-2 h-4 w-4" />
-                Login
+                <LogIn className="mr-1.5 h-3.5 w-3.5" />
+                Sign in
               </>
             )}
           </Button>
-
-          {loginMutation.isError && (
-            <p className="text-center text-xs text-destructive">
-              {loginMutation.error?.message ?? "Login failed"}
-            </p>
-          )}
-
-          {loginMutation.isSuccess && (
-            <p className="text-center text-xs text-green-600">
-              Logged in successfully
-            </p>
-          )}
         </div>
-      </div>
+      </FormSection>
     </div>
   );
 }

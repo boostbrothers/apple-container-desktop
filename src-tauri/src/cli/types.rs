@@ -469,6 +469,11 @@ pub struct ContainerStats {
 pub struct Service {
     pub id: String,
     pub name: String,
+    /// Marks the default service, which is always created with a project
+    /// and cannot be removed. Persisted so that the identity survives
+    /// user renames of the service.
+    #[serde(default)]
+    pub is_default: bool,
     #[serde(default)]
     pub image: Option<String>,
     #[serde(default)]
@@ -478,7 +483,7 @@ pub struct Service {
     #[serde(default)]
     pub volumes: Option<Vec<VolumeMount>>,
     #[serde(default)]
-    pub watch_mode: Option<bool>,
+    pub working_dir: Option<String>,
     #[serde(default)]
     pub startup_command: Option<String>,
     #[serde(default)]
@@ -487,6 +492,8 @@ pub struct Service {
     pub debug_port: Option<u16>,
     #[serde(default)]
     pub env_vars: Vec<EnvVarEntry>,
+    #[serde(default)]
+    pub env_binding: ProjectEnvBinding,
     #[serde(default)]
     pub network: Option<String>,
     #[serde(default)]
@@ -668,8 +675,8 @@ pub struct Project {
     pub init_commands: Vec<String>,
     #[serde(default)]
     pub volumes: Vec<VolumeMount>,
-    #[serde(default = "default_true")]
-    pub watch_mode: bool,
+    #[serde(default)]
+    pub working_dir: Option<String>,
     #[serde(default)]
     pub cpus: Option<String>,
     #[serde(default)]
@@ -715,7 +722,7 @@ pub struct ProjectWithStatus {
     pub network: Option<String>,
     pub init_commands: Vec<String>,
     pub volumes: Vec<VolumeMount>,
-    pub watch_mode: bool,
+    pub working_dir: Option<String>,
     pub cpus: Option<String>,
     pub memory: Option<String>,
     pub services: Vec<Service>,
@@ -757,7 +764,7 @@ impl Project {
             network: self.network,
             init_commands: self.init_commands,
             volumes: self.volumes,
-            watch_mode: self.watch_mode,
+            working_dir: self.working_dir,
             cpus: self.cpus,
             memory: self.memory,
             services: self.services,

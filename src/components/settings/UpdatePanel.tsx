@@ -1,38 +1,36 @@
-import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
 import { useContainerVersion } from "@/hooks/useContainerVersion";
+import { PageHeader } from "@/components/ui/page-header";
+import { FormSection } from "@/components/ui/form-section";
+import { FormRow } from "@/components/ui/form-row";
 
 export function UpdatePanel() {
-  const { data: version, isLoading: versionLoading, error: versionError } = useContainerVersion();
+  const { data: version, isLoading, error } = useContainerVersion();
 
-  if (versionLoading) {
+  if (isLoading) {
     return (
-      <div className="mx-auto max-w-lg flex items-center justify-center py-12">
+      <div className="mx-auto flex max-w-lg items-center justify-center py-12">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
-  if (versionError) {
-    return (
-      <div className="mx-auto max-w-lg glass-section border-destructive p-4 text-destructive">
-        Failed to load version info: {versionError.message}
-      </div>
-    );
-  }
-
   return (
-    <div className="mx-auto max-w-lg space-y-6">
-      {/* Version Info */}
-      <div>
-        <h2 className="text-lg font-semibold">Version Info</h2>
-        <div className="mt-2 glass-section p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">Container Runtime Version</span>
-            <span className="text-sm font-medium">{version?.version ?? "-"}</span>
-          </div>
-        </div>
-      </div>
+    <div className="mx-auto flex max-w-lg flex-col gap-5">
+      <PageHeader title="Update" subtitle="Apple Container runtime and app versions" />
+
+      <FormSection
+        title="Runtime version"
+        description="The Apple Container CLI installed at /usr/local/bin/container."
+      >
+        <FormRow label="Installed version" layout="inline">
+          {error ? (
+            <span className="hig-footnote text-destructive">Failed to read version</span>
+          ) : (
+            <span className="font-mono tabular-nums hig-body">{version?.version ?? "—"}</span>
+          )}
+        </FormRow>
+      </FormSection>
     </div>
   );
 }
