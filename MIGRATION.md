@@ -1,0 +1,81 @@
+# Tauri → Swift 이관 계획 (swift-migration 브랜치)
+
+Tauri 2(Rust + React) 앱을 SwiftUI 네이티브 macOS 앱으로 이관한다.
+**Apple Container CLI 최소 지원 버전: 1.0.0** — pre-1.0 호환 경로(문자열 `status`,
+top-level `networks`, `protocol`/`createdAt`/`config` alias, `fullSize` 폴백)는
+Swift 쪽에 이관하지 않는다.
+
+상세 인벤토리(전수 조사 원문): `docs/swift-migration/inventory-*.md`
+(cli-layer / ipc-commands / frontend / infra 4종)
+
+## 환경 제약
+
+- 빌드 머신에 **full Xcode 없음(CLT만)** → `.xcodeproj` 불가, **SwiftPM 전용**.
+- CLT에는 XCTest/Swift Testing 모듈이 없어 `swift test` 불가 →
+  **`swift run ContainerKitChecks`** (assert 기반 체크 러너)로 검증.
+  full Xcode 설치 시 `testTarget`으로 승격.
+- SwiftUI 링크/빌드는 CLT로 가능함을 확인(스모크 테스트 완료).
+- `.app` 번들 패키징(Info.plist, 아이콘, 서명)은 후속 이터레이션에서 스크립트로 조립.
+
+## 타깃 아키텍처 (`swift/` SwiftPM 패키지)
+
+| 타깃 | 역할 |
+|---|---|
+| `ContainerKit` (라이브러리) | CLI 실행기 + 1.0.0 JSON 파서 + 도메인 모델 + 서비스(프로젝트/env/암호화). UI 무관, 체크 러너로 검증 |
+| `AppleContainerDesktop` (실행 파일) | SwiftUI 앱. `NavigationSplitView` 3섹션 사이드바(Workspace/Objects/System) |
+| `ContainerKitChecks` (실행 파일) | types.rs 테스트의 실제 1.0.0 출력 픽스처를 그대로 포팅한 체크. exit 0/1 |
+
+## 이관해야 하는 표면 (인벤토리 요약)
+
+- **IPC 커맨드 89개** 중 프론트 미사용 6개(`set_default_registry`, `apply_resource_settings`,
+  `project_logs`, `load_dotenv_file`, `run_env_command`, `bulk_import_env`)는 이관 제외.
+  Swift에서는 IPC 계층 자체가 사라지고 ContainerKit 서비스 직접 호출로 대체.
+- **이벤트 채널 2종**: `container-log-{id}`(로그 라인 스트림),
+  `docker-project-log-{id}`(`[done]` / `[error] ` 센티널 프로토콜) →
+  `AsyncStream<String>`으로 대체. 센티널 계약은 UI가 소비하므로 재현 필요.
+- **화면 12개**: Projects(+상세/마법사), Environment, Containers(+inspect/logs),
+  Images, Volumes, Networks, Domains, Registries, Settings 4종(resources 읽기 전용/
+  terminal/update/appearance), Onboarding 게이트.
+- **폴링 주기(React Query 기준)**: containers·projects 3s / system·dns·stats 5s /
+  images·volumes·networks·registry·resources 10s.
+
+## 기존 사용자 데이터 호환 (필수)
+
+| 데이터 | 위치 | Swift 대응 |
+|---|---|---|
+| `app-settings.json`, `projects.json`, `env-store.json` | `~/Library/Application Support/apple-container-desktop/` | Codable로 **동일 파일 그대로** 읽기/쓰기 (마이그레이션 없음). `app-settings.json` 존재 = 온보딩 완료 마커 |
+| 암호화 키 | Keychain generic password: service `apple-container-desktop`, account `env-encryption-key` | Security framework로 동일 항목 재사용 |
+| secret 암호문 | `enc:v1:` + base64(nonce ‖ ciphertext ‖ tag), AES-256-GCM | CryptoKit `AES.GCM.SealedBox(combined:)` 로 그대로 복호화. 접두사 없는 값은 평문 passthrough |
+
+## 페이즈 계획
+
+- **Phase 0 — 스캐폴드** ✅ (이번 커밋): 패키지 3타깃, CLI 실행기, `container list`
+  파서 + 픽스처 체크 13개 통과, 앱 셸(사이드바 + Containers 목록).
+- **Phase 1 — ContainerKit 코어**: image/volume/network list 파서(픽스처 포팅),
+  system status/version, `system property list`(TOML) 읽기 전용 파서,
+  start/stop/restart/remove/prune/run, inspect(ContainerDetail 매핑), stats.
+- **Phase 2 — 서비스 계층**: projects.json/env-store.json Codable + 프로젝트
+  up/stop/rebuild(위상 정렬, env 조합), restart 정책 에뮬레이션(5s 폴링 감시),
+  CryptoKit 암호화, Infisical 연동, dotenv import, compose import/export.
+- **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
+  검색, ANSI), 인스펙터 탭, 시트/확인 다이얼로그, 테마.
+- **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),
+  온보딩, 터미널 exec(AppleScript 분기), DNS 관리자 권한 상승, `.app` 번들 패키징,
+  Sparkle 2 업데이터 + CI(appcast — 기존 minisign/latest.json 재사용 불가).
+- **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,
+  CI 교체, CLAUDE.md/README 갱신.
+
+## 이관하며 결정한 개선/변경
+
+- 에러 분류: Rust 실행기는 평문 `Err(String)`뿐이었으나 Swift `ContainerCLIError`는
+  `launchFailed` / `pluginsUnavailable`(1.0.0 플러그인 미가용) / `failed`로 분류.
+- pre-1.0 호환 제거(위 원칙). types.rs의 `LIST_LEGACY` 픽스처는 미포팅.
+- CLI 타임아웃: Rust에는 전무 — Phase 1에서 정책 결정(장시간 커맨드 spawn 계열 제외).
+
+## 보류 (deferred)
+
+- `.app` 번들/서명/배포, Sparkle 채널 구성 (Phase 4)
+- Liquid Glass: macOS 26 네이티브 머티리얼로 자연 해소 예정이나 CLT SDK에서의
+  glass API 가용성은 Phase 3에서 확인. 폴백은 `NSVisualEffectView`/`.ultraThinMaterial`
+- XCTest 승격 (full Xcode 확보 시)
+- 트레이 전용 모드에서 SwiftUI `WindowGroup` 수명 관리 (닫기=숨기기 구현 시)
