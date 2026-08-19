@@ -377,6 +377,44 @@ do {
     checkEqual(collected2.snapshot(), ["err"], "stream: stderr 라인 수신")
 
     checkEqual(try CLIProcess.runShell("printf 'K=V\\n'", in: "/tmp"), "K=V\n", "stream: runShell stdout")
+
+    // ─── 프로젝트 상태 집계 (parse_container_status_from_list / multi_service) ───
+    let runningContainers: [(id: String, state: String)] = [
+        ("acd-project-abcdef12", "running"), ("other", "running"),
+    ]
+    let dockerStatus = ProjectStatusService.parseDockerfileStatus(
+        containers: runningContainers, namePrefix: "acd-project-abcdef12")
+    checkEqual(dockerStatus.status, "running", "status: 단일 프로젝트 running")
+    checkEqual(dockerStatus.containerIds, ["acd-project-abcdef12"], "status: 접두 매칭 id")
+
+    let stoppedOnly: [(id: String, state: String)] = [("acd-project-abcdef12-extra", "stopped")]
+    checkEqual(ProjectStatusService.parseDockerfileStatus(
+        containers: stoppedOnly, namePrefix: "acd-project-abcdef12").status,
+        "stopped", "status: 접미 컨테이너만 있으면 stopped")
+    checkEqual(ProjectStatusService.parseDockerfileStatus(
+        containers: [], namePrefix: "acd-project-abcdef12").status,
+        "not_created", "status: 컨테이너 없음 → not_created")
+
+    let svcList = [Service(id: "s1", name: "api"), Service(id: "s2", name: "db")]
+    let multi = ProjectStatusService.parseMultiServiceStatus(
+        containers: [("api", "stopped"), ("db", "running")], services: svcList)
+    checkEqual(multi.status, "running", "status: 멀티 — 하나라도 running이면 running")
+    checkEqual(multi.serviceStatuses.map(\.status), ["stopped", "running"], "status: 서비스별 상태")
+    checkEqual(multi.serviceStatuses[0].containerId, "api", "status: 서비스 containerId")
+    let multiNone = ProjectStatusService.parseMultiServiceStatus(
+        containers: [], services: svcList)
+    checkEqual(multiNone.status, "not_created", "status: 멀티 — 전부 미생성")
+    checkEqual(multiNone.serviceStatuses.map(\.status), ["not_created", "not_created"], "status: 서비스 미생성")
+
+    // ─── 빠른 실행 run 인자 (run_container 포팅) ───
+    checkEqual(Container.quickRunArguments(
+        image: "nginx:1", name: "web", ports: "8080:80, 8443:443,", envVars: ["A=1", ""],
+        cpus: "2", memory: "512mb"),
+        ["run", "-d", "--name", "web", "--cpus", "2", "--memory", "512mb",
+         "-p", "8080:80", "-p", "8443:443", "-e", "A=1", "nginx:1"],
+        "quickrun: 인자 조립 (빈 항목 스킵)")
+    checkEqual(Container.quickRunArguments(image: "alpine"),
+               ["run", "-d", "alpine"], "quickrun: 최소 인자")
 } catch {
     failures += 1
     print("FAIL 픽스처 디코딩 예외: \(error)")

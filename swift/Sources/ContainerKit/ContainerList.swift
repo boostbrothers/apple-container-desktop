@@ -130,4 +130,34 @@ public struct Container: Identifiable, Hashable, Sendable {
     public static func prune() throws -> String {
         try ContainerCLI.run(["prune"])
     }
+
+    /// 빠른 실행 폼의 인자 조립 (container.rs run_container 포팅, 순수 함수).
+    /// ports는 콤마 구분 문자열, envVars는 "KEY=VALUE" 배열.
+    public static func quickRunArguments(
+        image: String, name: String? = nil, ports: String? = nil,
+        envVars: [String] = [], cpus: String? = nil, memory: String? = nil
+    ) -> [String] {
+        var args = ["run", "-d"]
+        if let name, !name.isEmpty { args += ["--name", name] }
+        if let cpus, !cpus.isEmpty { args += ["--cpus", cpus] }
+        if let memory, !memory.isEmpty { args += ["--memory", memory] }
+        for mapping in (ports ?? "").split(separator: ",") {
+            let mapping = mapping.trimmingCharacters(in: .whitespaces)
+            if !mapping.isEmpty { args += ["-p", mapping] }
+        }
+        for envVar in envVars where !envVar.isEmpty {
+            args += ["-e", envVar]
+        }
+        args.append(image)
+        return args
+    }
+
+    @discardableResult
+    public static func quickRun(
+        image: String, name: String? = nil, ports: String? = nil,
+        envVars: [String] = [], cpus: String? = nil, memory: String? = nil
+    ) throws -> String {
+        try ContainerCLI.run(quickRunArguments(
+            image: image, name: name, ports: ports, envVars: envVars, cpus: cpus, memory: memory))
+    }
 }

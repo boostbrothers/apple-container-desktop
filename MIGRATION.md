@@ -84,9 +84,12 @@ Swift 쪽에 이관하지 않는다.
   - [x] restart 정책 에뮬레이션 (actor 레지스트리 + 5s Task 폴링, 정책 판정 체크)
   - [x] collect_env_args (dotenv → env_command → 프로젝트 env_vars 순, dockerfile
         경로는 복호화 실패 전파·서비스 경로는 경고 후 스킵 — Rust 동작 그대로)
+  - [x] 프로젝트/서비스 status 집계 (`ProjectStatusService` — 순수 파싱 함수로 체크)
+  - [x] 컨테이너 로그 스트리밍 (`ContainerLogStreamer` actor — `logs -f -n 200`,
+        재호출 시 교체, 스트림 취소 시 프로세스 종료 = Rust LOG_CHILDREN/kill_on_drop)
+  - [x] 빠른 실행 `run_container` 인자 조립 (`Container.quickRun`)
   - [ ] Infisical 연동 (auto-sync는 현재 경고만 emit), dotenv import UI 커맨드,
         compose import/export (serde_yaml 대응 — Yams 의존성 필요 여부 검토)
-  - [ ] 프로젝트/서비스 status 집계 (get_dockerfile_status/get_multi_service_status)
   - 미이관 노트: load_projects의 레거시 마이그레이션(colima-desktop 복사, 프로젝트
     필드→default 서비스 이관)은 0.3.0이 이미 수행하므로 생략 (project.rs:102-291)
 - **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
