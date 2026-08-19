@@ -1,4 +1,4 @@
-use crate::cli::executor::CliExecutor;
+use crate::commands::system::container_version;
 use serde::Serialize;
 
 #[derive(Debug, Serialize, Clone)]
@@ -8,8 +8,7 @@ pub struct ContainerVersion {
 
 #[tauri::command]
 pub async fn get_container_version() -> Result<ContainerVersion, String> {
-    let output = CliExecutor::run("container", &["system", "version"]).await?;
     Ok(ContainerVersion {
-        version: output.trim().to_string(),
+        version: container_version().await,
     })
 }

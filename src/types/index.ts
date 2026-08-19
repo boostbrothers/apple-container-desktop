@@ -42,7 +42,8 @@ export interface Volume {
   format: string;
   source: string;
   size: string;
-  created_at: number;
+  /** ISO-8601 timestamp. */
+  created_at: string;
   labels: Record<string, string>;
 }
 

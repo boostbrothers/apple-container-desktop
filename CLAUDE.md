@@ -70,7 +70,7 @@ npm run build           # Frontend-only build (tsc + vite)
 
 ## Architecture Notes
 
-- App communicates with Apple Container via CLI subprocess execution (`/usr/local/bin/container`)
+- App communicates with Apple Container via CLI subprocess execution (`container_cmd()`가 `/opt/homebrew/bin` → `/usr/local/bin` → `/usr/bin` 순으로 해석)
 - Apple Container uses per-container lightweight VM architecture with XPC-based daemon communication (no Docker socket)
 - Rust backend runs `container system status`, `container list`, `container run`, etc. and returns structured JSON via Tauri IPC
 - Auto-updater configured via `tauri-plugin-updater` with GitHub Releases endpoint (stable + beta channels)
@@ -78,23 +78,27 @@ npm run build           # Frontend-only build (tsc + vite)
 - **Container Domains**: Apple Container 내장 DNS(`container system dns create/delete/list`)를 통한 컨테이너 도메인 라우팅. 커스텀 도메인 접미사 지원
 - **Environment Management**: 글로벌/프로젝트별 환경변수 프로파일, Infisical 연동, AES-GCM 암호화
 - **Project Types**: Dockerfile 프로젝트 타입 지원 (자동 감지)
-- **Resource Settings**: `container system property get/set`으로 기본 컨테이너/빌더 CPU/메모리 설정
+- **Resource Settings**: `container system property list`(TOML) 파싱으로 기본 컨테이너/빌더 CPU/메모리 **읽기 전용** 표시. Apple Container 1.0.0이 `property get/set`을 제거해 앱에서 값을 변경할 수 없음
 - **Registry Management**: `container registry login/logout/list`로 레지스트리 관리
 - CI/CD: GitHub Actions with `tauri-action` for macOS builds (aarch64)
 
 ## Apple Container CLI Reference
 
+기준 버전: **Apple Container 1.0.0**. 바이너리는 `/opt/homebrew/bin/container` 또는 `/usr/local/bin/container`에서 해석된다 (`cli::executor::container_cmd()`).
+
 ```bash
 # System management
 container system start/stop/status/version
-container system property get/set <key> [value]
+container system property list          # 1.0.0에서 get/set 제거됨 (list만 남음)
 container system dns create/delete/list
+container system df/kernel/logs
 
 # Container management
-container run/list/start/stop/delete/inspect/logs/stats/exec/prune
+container run/create/list/start/stop/kill/delete/inspect/logs/stats/exec/prune
+container cp/export
 
 # Image management
-container image list/pull/push/delete/tag/save/load/prune
+container image list/pull/push/delete/tag/save/load/prune/inspect
 container build
 
 # Volume management
@@ -108,7 +112,21 @@ container registry login/logout/list
 
 # Builder
 container builder start/stop/delete/status
+
+# Container machines (1.0.0 신규, 앱 미대응)
+container machine create/delete/list/inspect/logs/run/set
 ```
+
+### 1.0.0 주의사항
+
+- `image` / `volume` / `network` / `registry` / `system property` / `system dns`는 **플러그인**이다. 서비스가 정지된 상태에서 호출하면 `Error: Plugins are unavailable. Start the container system services and retry`를 반환한다
+- 이들 플러그인 서브커맨드는 `--help`가 동작하지 않는다(플러그인 조회 오류). 실제 커맨드는 정상 동작
+- `--format json` 스키마가 0.x에서 크게 바뀌었다. 파서 수정 시 `src-tauri/src/cli/types.rs`의 테스트(실제 1.0.0 출력 픽스처)를 기준으로 삼을 것
+  - `container list`: `status`가 문자열 → 객체(`{state, startedDate, networks}`), `startedDate`는 CFAbsoluteTime → ISO-8601, `publishedPorts[].protocol` → `proto`
+  - `image list`: 필드가 `configuration` 아래로 이동, `fullSize` 제거(→ `variants[].size` 합산)
+  - `volume list`: 필드가 `configuration` 아래로 이동, `createdAt` → `creationDate`(ISO)
+  - `network list`: `config` → `configuration`, `pluginInfo{plugin}` → `plugin`(문자열), `state` 제거(→ `status.ipv4Subnet`)
+- `container logs`의 tail 옵션은 `-n`이다. `--tail`은 존재하지 않는다
 
 ## Frontend Design Guidelines
 

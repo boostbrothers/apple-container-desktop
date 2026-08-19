@@ -446,7 +446,7 @@ async fn list_all_containers() -> Vec<(String, String)> {
             if id.is_empty() {
                 return None;
             }
-            Some((id, e.status))
+            Some((id, e.status.state().to_string()))
         })
         .collect()
 }
@@ -1036,7 +1036,7 @@ pub async fn project_logs(app: AppHandle, id: String) -> Result<(), String> {
 
     if let Some(cid) = container_ids.first() {
         let mut child = Command::new(container_cmd())
-            .args(["logs", "-f", "--tail", "200", cid])
+            .args(["logs", "-f", "-n", "200", cid])
             .env("PATH", &*EXTENDED_PATH)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

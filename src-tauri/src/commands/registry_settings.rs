@@ -1,4 +1,5 @@
-use crate::cli::executor::{CliExecutor, EXTENDED_PATH};
+use crate::cli::executor::{container_cmd, CliExecutor, EXTENDED_PATH};
+use crate::cli::properties;
 use serde::Serialize;
 
 #[derive(Debug, Serialize, Clone)]
@@ -14,23 +15,20 @@ pub struct RegistrySettings {
 
 #[tauri::command]
 pub async fn get_registry_settings() -> Result<RegistrySettings, String> {
-    let output = CliExecutor::run("container", &["registry", "list"])
+    let output = CliExecutor::run(container_cmd(), &["registry", "list"])
         .await
         .unwrap_or_default();
+    // 1.0.0 prints a table: "HOSTNAME  USERNAME  MODIFIED  CREATED" then one row per
+    // login. Skip the header and keep only the first column.
     let registries: Vec<RegistryEntry> = output
         .lines()
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .map(|r| RegistryEntry { registry: r })
+        .skip(1)
+        .filter_map(|l| l.split_whitespace().next())
+        .map(|r| RegistryEntry {
+            registry: r.to_string(),
+        })
         .collect();
-    let default_domain = CliExecutor::run(
-        "container",
-        &["system", "property", "get", "registry.domain"],
-    )
-    .await
-    .unwrap_or_default()
-    .trim()
-    .to_string();
+    let default_domain = properties::get("registry.domain").await;
     Ok(RegistrySettings {
         registries,
         default_domain,
@@ -46,7 +44,7 @@ pub async fn registry_login(
     use tokio::io::AsyncWriteExt;
     use tokio::process::Command;
 
-    let mut child = Command::new("container")
+    let mut child = Command::new(container_cmd())
         .args([
             "registry",
             "login",
@@ -83,16 +81,11 @@ pub async fn registry_login(
 
 #[tauri::command]
 pub async fn registry_logout(registry: String) -> Result<(), String> {
-    CliExecutor::run("container", &["registry", "logout", &registry]).await?;
+    CliExecutor::run(container_cmd(), &["registry", "logout", &registry]).await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn set_default_registry(domain: String) -> Result<(), String> {
-    CliExecutor::run(
-        "container",
-        &["system", "property", "set", "registry.domain", &domain],
-    )
-    .await?;
-    Ok(())
+pub async fn set_default_registry(_domain: String) -> Result<(), String> {
+    Err(properties::SET_UNSUPPORTED.to_string())
 }

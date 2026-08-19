@@ -21,7 +21,7 @@ export function UpdatePanel() {
 
       <FormSection
         title="Runtime version"
-        description="The Apple Container CLI installed at /usr/local/bin/container."
+        description="The Apple Container CLI resolved from /opt/homebrew/bin or /usr/local/bin."
       >
         <FormRow label="Installed version" layout="inline">
           {error ? (

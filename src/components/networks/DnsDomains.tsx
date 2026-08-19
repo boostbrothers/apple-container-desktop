@@ -60,6 +60,9 @@ export function DnsDomains() {
         </Button>
       </div>
       {create.isError && <p className="hig-footnote text-destructive">{String(create.error)}</p>}
+      {setDefault.isError && (
+        <p className="hig-footnote text-destructive">{String(setDefault.error)}</p>
+      )}
 
       {isLoading && <p className="hig-callout text-muted-foreground">Loading DNS domains…</p>}
       {error && (

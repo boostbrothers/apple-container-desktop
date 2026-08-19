@@ -1,4 +1,5 @@
 use crate::cli::executor::{container_cmd, CliExecutor};
+use crate::cli::properties;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -18,12 +19,7 @@ pub async fn dns_list() -> Result<DnsList, String> {
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty())
         .collect();
-    let default_domain =
-        CliExecutor::run(container_cmd(), &["system", "property", "get", "dns.domain"])
-            .await
-            .unwrap_or_default()
-            .trim()
-            .to_string();
+    let default_domain = properties::get("dns.domain").await;
     Ok(DnsList {
         domains,
         default_domain,
@@ -69,11 +65,6 @@ pub async fn dns_delete(domain: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn dns_set_default(domain: String) -> Result<(), String> {
-    CliExecutor::run(
-        container_cmd(),
-        &["system", "property", "set", "dns.domain", &domain],
-    )
-    .await?;
-    Ok(())
+pub async fn dns_set_default(_domain: String) -> Result<(), String> {
+    Err(properties::SET_UNSUPPORTED.to_string())
 }

@@ -1,15 +1,65 @@
 use serde::{Deserialize, Serialize};
 
-/// Raw JSON from `container list --format json`.
-/// Each line is a nested object: { status, startedDate, configuration: { id, image, ... }, networks: [...] }
+/// Raw JSON from `container list --format json` (Apple Container 1.0.0).
+/// Shape: { id, configuration: { id, image, publishedPorts, labels, creationDate, ... },
+///          status: { state, startedDate, networks: [...] } }
+/// Pre-1.0 kept `status` as a plain string with `startedDate`/`networks` at the top
+/// level; both layouts are accepted so a downgraded CLI still parses.
 #[derive(Debug, Deserialize)]
 pub struct ContainerListEntry {
     #[serde(default)]
-    pub status: String,
-    #[serde(default, rename = "startedDate")]
-    pub started_date: Option<f64>,
+    pub status: ContainerStatusField,
     #[serde(default)]
     pub configuration: Option<ContainerListConfig>,
+    /// Pre-1.0 top-level networks. 1.0.0 moves these under `status`.
+    #[serde(default)]
+    pub networks: Vec<ContainerListNetwork>,
+}
+
+/// `status` is an object in 1.0.0 and a bare string before it.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ContainerStatusField {
+    Object(ContainerListStatus),
+    Text(String),
+}
+
+impl Default for ContainerStatusField {
+    fn default() -> Self {
+        ContainerStatusField::Object(ContainerListStatus::default())
+    }
+}
+
+impl ContainerStatusField {
+    pub fn state(&self) -> &str {
+        match self {
+            ContainerStatusField::Object(s) => &s.state,
+            ContainerStatusField::Text(s) => s,
+        }
+    }
+
+    /// ISO-8601 timestamp of when the container started, when running.
+    pub fn started_date(&self) -> Option<&str> {
+        match self {
+            ContainerStatusField::Object(s) => s.started_date.as_deref(),
+            ContainerStatusField::Text(_) => None,
+        }
+    }
+
+    pub fn networks(&self) -> &[ContainerListNetwork] {
+        match self {
+            ContainerStatusField::Object(s) => &s.networks,
+            ContainerStatusField::Text(_) => &[],
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ContainerListStatus {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, rename = "startedDate")]
+    pub started_date: Option<String>,
     #[serde(default)]
     pub networks: Vec<ContainerListNetwork>,
 }
@@ -24,6 +74,23 @@ pub struct ContainerListConfig {
     pub published_ports: Vec<ContainerListPort>,
     #[serde(default)]
     pub labels: Option<serde_json::Value>,
+    #[serde(default, rename = "creationDate")]
+    pub creation_date: Option<String>,
+    /// Configured (not runtime) networks. The only hostname source while stopped.
+    #[serde(default)]
+    pub networks: Vec<ContainerConfigNetwork>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ContainerConfigNetwork {
+    #[serde(default)]
+    pub options: Option<ContainerConfigNetworkOptions>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ContainerConfigNetworkOptions {
+    #[serde(default)]
+    pub hostname: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,7 +105,8 @@ pub struct ContainerListPort {
     pub container_port: u16,
     #[serde(default, rename = "hostPort")]
     pub host_port: u16,
-    #[serde(default)]
+    /// 1.0.0 renamed `protocol` to `proto`.
+    #[serde(default, rename = "proto", alias = "protocol")]
     pub protocol: String,
 }
 
@@ -67,12 +135,28 @@ pub struct Container {
 
 impl From<ContainerListEntry> for Container {
     fn from(entry: ContainerListEntry) -> Self {
-        let config = entry.configuration.unwrap_or(ContainerListConfig {
-            id: String::new(),
-            image: None,
-            published_ports: Vec::new(),
-            labels: None,
-        });
+        let state = entry.status.state().to_string();
+        // 1.0.0 reports startedDate as an ISO-8601 string under `status`.
+        let started_date = entry.status.started_date().map(str::to_string);
+        // Runtime networks (1.0.0: under `status`, pre-1.0: top level).
+        let runtime_hostname = entry
+            .status
+            .networks()
+            .first()
+            .or_else(|| entry.networks.first())
+            .map(|n| n.hostname.clone());
+
+        let config = match entry.configuration {
+            Some(c) => c,
+            None => ContainerListConfig {
+                id: String::new(),
+                image: None,
+                published_ports: Vec::new(),
+                labels: None,
+                creation_date: None,
+                networks: Vec::new(),
+            },
+        };
         let id = config.id.clone();
         let name = config.id;
         let image = config
@@ -80,36 +164,12 @@ impl From<ContainerListEntry> for Container {
             .map(|img| img.reference)
             .unwrap_or_default();
 
-        // CLI "status" field maps to our "state" (running / stopped / etc.)
-        let state = entry.status.clone();
-
-        // Build human-readable status from state + startedDate
-        let status = if entry.status == "running" {
-            if let Some(abs_time) = entry.started_date {
-                // CFAbsoluteTime: seconds since 2001-01-01T00:00:00Z
-                // Unix epoch offset = 978307200
-                let unix_ts = abs_time + 978_307_200.0;
-                let secs = unix_ts as i64;
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs() as i64;
-                let diff = now - secs;
-                let human = if diff < 60 {
-                    format!("{}s", diff)
-                } else if diff < 3600 {
-                    format!("{}m", diff / 60)
-                } else if diff < 86400 {
-                    format!("{}h", diff / 3600)
-                } else {
-                    format!("{}d", diff / 86400)
-                };
-                format!("Up {}", human)
-            } else {
-                "Up".to_string()
-            }
-        } else {
-            entry.status.clone()
+        // ponytail: no relative "Up 3h" — the ISO timestamp is already readable and
+        // nothing renders this field today. Add a duration formatter if the UI wants one.
+        let status = match (state.as_str(), started_date.as_deref()) {
+            ("running", Some(t)) => format!("Up since {}", t),
+            ("running", None) => "Up".to_string(),
+            _ => state.clone(),
         };
 
         // Format ports like "0.0.0.0:8080->80/tcp"
@@ -127,14 +187,7 @@ impl From<ContainerListEntry> for Container {
             .collect::<Vec<_>>()
             .join(", ");
 
-        let created_at = entry
-            .started_date
-            .map(|t| {
-                let unix_ts = (t + 978_307_200.0) as i64;
-                // ISO 8601 basic
-                format!("{}", unix_ts)
-            })
-            .unwrap_or_default();
+        let created_at = config.creation_date.clone().unwrap_or_default();
 
         // Extract project name from labels
         let project = config
@@ -145,11 +198,17 @@ impl From<ContainerListEntry> for Container {
             .unwrap_or("")
             .to_string();
 
-        // Extract hostname from network info (strip trailing dot)
-        let hostname = entry
-            .networks
-            .first()
-            .map(|n| n.hostname.trim_end_matches('.').to_string())
+        // Runtime hostname when running, configured hostname when stopped.
+        let hostname = runtime_hostname
+            .filter(|h| !h.is_empty())
+            .or_else(|| {
+                config
+                    .networks
+                    .first()
+                    .and_then(|n| n.options.as_ref())
+                    .map(|o| o.hostname.clone())
+            })
+            .map(|h| h.trim_end_matches('.').to_string())
             .unwrap_or_default();
 
         Container {
@@ -166,16 +225,42 @@ impl From<ContainerListEntry> for Container {
     }
 }
 
-/// Raw JSON from `container image list --format json`.
-/// Each entry: { reference, fullSize, descriptor: { digest, size, mediaType } }
+/// Raw JSON from `container image list --format json` (Apple Container 1.0.0).
+/// Shape: { id, configuration: { name, creationDate, descriptor: {...} },
+///          variants: [{ size, platform, ... }] }
+/// Pre-1.0 had `reference` / `fullSize` / `descriptor` at the top level; both are
+/// accepted so a downgraded CLI still parses.
 #[derive(Debug, Deserialize)]
 pub struct ImageListEntry {
+    #[serde(default)]
+    pub configuration: Option<ImageListConfig>,
+    #[serde(default)]
+    pub variants: Vec<ImageVariant>,
+    // Pre-1.0 top-level fields.
     #[serde(default)]
     pub reference: String,
     #[serde(default, rename = "fullSize")]
     pub full_size: String,
     #[serde(default)]
     pub descriptor: Option<ImageDescriptor>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImageListConfig {
+    /// Image reference, e.g. "docker.io/library/node:24-alpine".
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, rename = "creationDate")]
+    pub creation_date: Option<String>,
+    #[serde(default)]
+    pub descriptor: Option<ImageDescriptor>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImageVariant {
+    /// Unpacked size of this platform variant, in bytes.
+    #[serde(default)]
+    pub size: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,23 +285,33 @@ pub struct Image {
 
 impl From<ImageListEntry> for Image {
     fn from(entry: ImageListEntry) -> Self {
+        let config = entry.configuration;
+        let reference = config
+            .as_ref()
+            .map(|c| c.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(entry.reference);
+
         // Parse "docker.io/library/node:24-alpine" → repository + tag
-        let (repository, tag) = if let Some(idx) = entry.reference.rfind(':') {
-            let repo = &entry.reference[..idx];
-            let tag = &entry.reference[idx + 1..];
+        let (repository, tag) = if let Some(idx) = reference.rfind(':') {
+            let repo = &reference[..idx];
+            let tag = &reference[idx + 1..];
             // Avoid splitting on the port part of a registry URL (e.g., localhost:5000/img)
             if tag.contains('/') {
-                (entry.reference.clone(), "latest".to_string())
+                (reference.clone(), "latest".to_string())
             } else {
                 (repo.to_string(), tag.to_string())
             }
         } else {
-            (entry.reference.clone(), "latest".to_string())
+            (reference.clone(), "latest".to_string())
         };
 
-        let id = entry
-            .descriptor
+        let descriptor = config
             .as_ref()
+            .and_then(|c| c.descriptor.as_ref())
+            .or(entry.descriptor.as_ref());
+
+        let id = descriptor
             .map(|d| {
                 d.digest
                     .strip_prefix("sha256:")
@@ -227,12 +322,24 @@ impl From<ImageListEntry> for Image {
             })
             .unwrap_or_default();
 
+        // 1.0.0 dropped `fullSize`; the unpacked size is the sum of the variants.
+        let variant_bytes: u64 = entry.variants.iter().map(|v| v.size).sum();
+        let size = if variant_bytes > 0 {
+            format_bytes(variant_bytes)
+        } else {
+            entry.full_size
+        };
+
+        let created_at = config
+            .and_then(|c| c.creation_date)
+            .unwrap_or_default();
+
         Image {
             id,
             repository,
             tag,
-            size: entry.full_size,
-            created_at: String::new(),
+            size,
+            created_at,
             in_use: false,
         }
     }
@@ -267,11 +374,22 @@ pub struct HostInfo {
     pub memory_gib: f64,
 }
 
-/// Apple Container `volume list --format json` entry.
-/// Fields are camelCase: {"name","driver","format","source","sizeInBytes","createdAt","labels":{},"options":{}}
+/// Apple Container `volume list --format json` entry (1.0.0).
+/// Shape: { id, configuration: { name, driver, format, source, sizeInBytes,
+///          creationDate, labels, options } }
+/// Pre-1.0 had these flat at the top level; both layouts are accepted.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct VolumeListEntry {
+    #[serde(default)]
+    pub configuration: Option<VolumeConfig>,
+    #[serde(flatten)]
+    pub legacy: VolumeConfig,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeConfig {
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub driver: String,
@@ -281,8 +399,9 @@ pub struct VolumeListEntry {
     pub source: String,
     #[serde(default)]
     pub size_in_bytes: u64,
-    #[serde(default)]
-    pub created_at: f64,
+    /// ISO-8601 in 1.0.0 (`creationDate`); pre-1.0 sent `createdAt`.
+    #[serde(default, alias = "createdAt")]
+    pub creation_date: Option<String>,
     #[serde(default)]
     pub labels: std::collections::HashMap<String, String>,
 }
@@ -294,21 +413,24 @@ pub struct Volume {
     pub format: String,
     pub source: String,
     pub size: String,
-    pub created_at: f64,
+    pub created_at: String,
     pub labels: std::collections::HashMap<String, String>,
 }
 
 impl From<VolumeListEntry> for Volume {
     fn from(entry: VolumeListEntry) -> Self {
-        let size = format_bytes(entry.size_in_bytes);
+        let config = match entry.configuration {
+            Some(c) if !c.name.is_empty() => c,
+            _ => entry.legacy,
+        };
         Volume {
-            name: entry.name,
-            driver: entry.driver,
-            format: entry.format,
-            source: entry.source,
-            size,
-            created_at: entry.created_at,
-            labels: entry.labels,
+            size: format_bytes(config.size_in_bytes),
+            name: config.name,
+            driver: config.driver,
+            format: config.format,
+            source: config.source,
+            created_at: config.creation_date.unwrap_or_default(),
+            labels: config.labels,
         }
     }
 }
@@ -331,21 +453,28 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Apple Container `network list --format json` entry.
-/// Structure: {"id":"...","state":"...","config":{"id":"...","pluginInfo":{...},"mode":"nat","labels":{...}},"status":{...}}
+/// Apple Container `network list --format json` entry (1.0.0).
+/// Shape: { id, configuration: { name, mode, plugin, labels, options },
+///          status: { ipv4Subnet, ipv4Gateway, ipv6Subnet } }
+/// Pre-1.0 used `config` (with `pluginInfo`) plus a top-level `state`; both accepted.
 #[derive(Debug, Deserialize)]
 pub struct NetworkListEntry {
     pub id: String,
     #[serde(default)]
     pub state: String,
+    #[serde(default, alias = "config")]
+    pub configuration: Option<NetworkConfig>,
     #[serde(default)]
-    pub config: Option<NetworkConfig>,
+    pub status: Option<NetworkStatus>,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Deserialize, Clone, Default)]
 pub struct NetworkConfig {
     #[serde(default)]
     pub mode: String,
+    /// 1.0.0 reports the plugin as a plain string; pre-1.0 nested it in `pluginInfo`.
+    #[serde(default)]
+    pub plugin: String,
     #[serde(default, rename = "pluginInfo")]
     pub plugin_info: Option<NetworkPluginInfo>,
     #[serde(default)]
@@ -353,12 +482,18 @@ pub struct NetworkConfig {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-#[allow(dead_code)]
 pub struct NetworkPluginInfo {
     #[serde(default)]
     pub plugin: String,
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkStatus {
     #[serde(default)]
-    pub variant: String,
+    pub ipv4_subnet: String,
+    #[serde(default)]
+    pub ipv6_subnet: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -374,25 +509,37 @@ pub struct Network {
 
 impl From<NetworkListEntry> for Network {
     fn from(entry: NetworkListEntry) -> Self {
-        let config = entry.config.unwrap_or(NetworkConfig {
-            mode: String::new(),
-            plugin_info: None,
-            labels: None,
-        });
-        let driver = config
-            .plugin_info
-            .map(|p| p.plugin.clone())
-            .unwrap_or_else(|| config.mode.clone());
+        let config = entry.configuration.unwrap_or_default();
+        let status = entry.status.unwrap_or_default();
+
+        let driver = if !config.plugin.is_empty() {
+            config.plugin.clone()
+        } else {
+            config
+                .plugin_info
+                .map(|p| p.plugin)
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| config.mode.clone())
+        };
+
+        // 1.0.0 dropped `state`; the subnet is what the CLI table shows instead.
+        let scope = if !status.ipv4_subnet.is_empty() {
+            status.ipv4_subnet.clone()
+        } else {
+            entry.state
+        };
+
         let labels = config
             .labels
             .map(|l| l.to_string())
             .unwrap_or_default();
+
         Network {
             id: entry.id.clone(),
             name: entry.id,
             driver,
-            scope: entry.state,
-            ipv6: false,
+            scope,
+            ipv6: !status.ipv6_subnet.is_empty(),
             internal: false,
             labels,
         }
@@ -816,4 +963,100 @@ pub struct ProjectTypeDetection {
     pub has_dockerfile: bool,
     pub dockerfiles: Vec<String>,
     pub dotenv_files: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Real `container list -a --format json` output from Apple Container 1.0.0.
+    const LIST_1_0_0: &str = r#"[{"id":"schema-registry","status":{"networks":[{"hostname":"schema-registry.ddocdoc.local.","ipv4Address":"192.168.64.2/24","network":"default"}],"startedDate":"2026-08-19T06:18:09Z","state":"running"},"configuration":{"id":"schema-registry","image":{"reference":"docker.io/confluentinc/cp-schema-registry:7.8.0"},"publishedPorts":[{"containerPort":8081,"hostPort":8081,"proto":"tcp"}],"labels":{"com.acd.project":"ddocdoc-local-machine"},"creationDate":"2026-08-19T06:18:08Z","networks":[{"network":"default","options":{"hostname":"schema-registry.ddocdoc.local.","mtu":1280}}]}}]"#;
+
+    /// Stopped container: `status.networks` is empty, so the hostname must come
+    /// from `configuration.networks[].options`.
+    const LIST_STOPPED: &str = r#"[{"id":"redis","status":{"networks":[],"state":"stopped"},"configuration":{"id":"redis","image":{"reference":"docker.io/library/redis:7"},"publishedPorts":[],"labels":{},"creationDate":"2026-04-15T01:11:31Z","networks":[{"network":"default","options":{"hostname":"redis.ddocdoc.local."}}]}}]"#;
+
+    /// Pre-1.0 layout: `status` is a bare string, `networks` sits at the top level.
+    const LIST_LEGACY: &str = r#"[{"status":"running","startedDate":0.0,"configuration":{"id":"legacy","image":{"reference":"alpine:3.22"},"publishedPorts":[{"containerPort":80,"hostPort":8080,"protocol":"udp"}]},"networks":[{"network":"default","hostname":"legacy.test.","ipv4Address":"10.0.0.2/24"}]}]"#;
+
+    const IMAGE_1_0_0: &str = r#"[{"id":"3f7b939115cd","configuration":{"name":"docker.io/apache/kafka:4.0.0","creationDate":"2025-03-14T08:43:09Z","descriptor":{"digest":"sha256:3f7b939115cdaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mediaType":"application/vnd.oci.image.index.v1+json","size":1609}},"variants":[{"size":216397265,"digest":"sha256:abc"}]}]"#;
+
+    const VOLUME_1_0_0: &str = r#"[{"id":"service_mongo","configuration":{"creationDate":"2026-04-21T05:15:28Z","driver":"local","format":"ext4","labels":{},"name":"service_mongo","options":{},"sizeInBytes":1073741824,"source":"/tmp/volume.img"}}]"#;
+
+    const NETWORK_1_0_0: &str = r#"[{"id":"default","configuration":{"creationDate":"2026-04-14T09:19:28Z","labels":{"com.apple.container.resource.role":"builtin"},"mode":"nat","name":"default","options":{"variant":"reserved"},"plugin":"container-network-vmnet"},"status":{"ipv4Gateway":"192.168.64.1","ipv4Subnet":"192.168.64.0/24","ipv6Subnet":"fd4a:cbb0:4726:2266::/64"}}]"#;
+
+    fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Vec<T> {
+        serde_json::from_str(json).expect("fixture must deserialize")
+    }
+
+    #[test]
+    fn parses_container_list_1_0_0() {
+        let c: Container = parse::<ContainerListEntry>(LIST_1_0_0)
+            .pop()
+            .unwrap()
+            .into();
+        assert_eq!(c.id, "schema-registry");
+        assert_eq!(c.image, "docker.io/confluentinc/cp-schema-registry:7.8.0");
+        assert_eq!(c.state, "running");
+        assert_eq!(c.status, "Up since 2026-08-19T06:18:09Z");
+        // `proto` (1.0.0 spelling) must still reach the port string.
+        assert_eq!(c.ports, "0.0.0.0:8081->8081/tcp");
+        assert_eq!(c.project, "ddocdoc-local-machine");
+        assert_eq!(c.hostname, "schema-registry.ddocdoc.local");
+        assert_eq!(c.created_at, "2026-08-19T06:18:08Z");
+    }
+
+    #[test]
+    fn falls_back_to_configured_hostname_when_stopped() {
+        let c: Container = parse::<ContainerListEntry>(LIST_STOPPED)
+            .pop()
+            .unwrap()
+            .into();
+        assert_eq!(c.state, "stopped");
+        assert_eq!(c.status, "stopped");
+        assert_eq!(c.hostname, "redis.ddocdoc.local");
+        assert_eq!(c.ports, "");
+    }
+
+    #[test]
+    fn still_parses_pre_1_0_container_list() {
+        let c: Container = parse::<ContainerListEntry>(LIST_LEGACY)
+            .pop()
+            .unwrap()
+            .into();
+        assert_eq!(c.state, "running");
+        assert_eq!(c.hostname, "legacy.test");
+        assert_eq!(c.ports, "0.0.0.0:8080->80/udp");
+    }
+
+    #[test]
+    fn parses_image_list_1_0_0() {
+        let i: Image = parse::<ImageListEntry>(IMAGE_1_0_0).pop().unwrap().into();
+        assert_eq!(i.repository, "docker.io/apache/kafka");
+        assert_eq!(i.tag, "4.0.0");
+        assert_eq!(i.id, "3f7b939115cd");
+        // fullSize is gone in 1.0.0; size is summed from the variants.
+        assert_eq!(i.size, "206.4 MB");
+        assert_eq!(i.created_at, "2025-03-14T08:43:09Z");
+    }
+
+    #[test]
+    fn parses_volume_list_1_0_0() {
+        let v: Volume = parse::<VolumeListEntry>(VOLUME_1_0_0).pop().unwrap().into();
+        assert_eq!(v.name, "service_mongo");
+        assert_eq!(v.driver, "local");
+        assert_eq!(v.format, "ext4");
+        assert_eq!(v.size, "1.0 GB");
+        assert_eq!(v.created_at, "2026-04-21T05:15:28Z");
+    }
+
+    #[test]
+    fn parses_network_list_1_0_0() {
+        let n: Network = parse::<NetworkListEntry>(NETWORK_1_0_0).pop().unwrap().into();
+        assert_eq!(n.name, "default");
+        // `plugin` is a plain string in 1.0.0, no longer nested in `pluginInfo`.
+        assert_eq!(n.driver, "container-network-vmnet");
+        assert_eq!(n.scope, "192.168.64.0/24");
+        assert!(n.ipv6);
+    }
 }

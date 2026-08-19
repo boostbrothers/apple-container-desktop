@@ -183,23 +183,23 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
         .as_str()
         .unwrap_or("")
         .to_string();
-    let state = item["status"].as_str().unwrap_or("").to_string();
+    // 1.0.0 nests runtime info under `status`; pre-1.0 had a bare string plus a
+    // top-level CFAbsoluteTime `startedDate`.
+    let state = item["status"]["state"]
+        .as_str()
+        .or_else(|| item["status"].as_str())
+        .unwrap_or("")
+        .to_string();
 
-    let status = if state == "running" {
-        if let Some(abs_time) = item["startedDate"].as_f64() {
-            let unix_ts = (abs_time + 978_307_200.0) as i64;
-            format!("Up since {}", format_unix_ts(unix_ts))
-        } else {
-            "Up".to_string()
-        }
-    } else {
-        state.clone()
+    let started_date = item["status"]["startedDate"].as_str();
+
+    let status = match (state.as_str(), started_date) {
+        ("running", Some(t)) => format!("Up since {}", t),
+        ("running", None) => "Up".to_string(),
+        _ => state.clone(),
     };
 
-    let created = item["startedDate"]
-        .as_f64()
-        .map(|t| format_unix_ts((t + 978_307_200.0) as i64))
-        .unwrap_or_default();
+    let created = config["creationDate"].as_str().unwrap_or("").to_string();
 
     let os = config["platform"]["os"].as_str().unwrap_or("");
     let arch = config["platform"]["architecture"].as_str().unwrap_or("");
@@ -230,7 +230,12 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
                     .as_u64()
                     .map(|v| v.to_string())
                     .unwrap_or_default(),
-                protocol: p["protocol"].as_str().unwrap_or("tcp").to_string(),
+                // 1.0.0 renamed `protocol` to `proto`.
+                protocol: p["proto"]
+                    .as_str()
+                    .or_else(|| p["protocol"].as_str())
+                    .unwrap_or("tcp")
+                    .to_string(),
             });
         }
     }
@@ -256,8 +261,11 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
         })
         .unwrap_or_default();
 
-    let networks = item["networks"]
+    // Runtime networks live under `status` in 1.0.0 (empty while stopped); pre-1.0
+    // put them at the top level.
+    let networks: Vec<NetworkInfo> = item["status"]["networks"]
         .as_array()
+        .or_else(|| item["networks"].as_array())
         .map(|arr| {
             arr.iter()
                 .map(|n| NetworkInfo {
@@ -288,8 +296,22 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
         .unwrap_or("")
         .to_string();
 
-    // hostname
-    let hostname = config["hostname"].as_str().unwrap_or("").to_string();
+    // hostname: runtime value when running, configured value when stopped.
+    let hostname = networks
+        .iter()
+        .map(|n| n.hostname.as_str())
+        .find(|h| !h.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            config["networks"]
+                .as_array()?
+                .iter()
+                .find_map(|n| n["options"]["hostname"].as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+        .trim_end_matches('.')
+        .to_string();
 
     // working directory
     let working_dir = config["initProcess"]["cwd"].as_str()
@@ -297,9 +319,15 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
         .unwrap_or("").to_string();
 
     // user
-    let user = config["initProcess"]["user"].as_str()
+    // 1.0.0 wraps the user as {"raw":{"userString":"appuser"}}; pre-1.0 sent a string.
+    let user_field = &config["initProcess"]["user"];
+    let user = user_field["raw"]["userString"]
+        .as_str()
+        .or_else(|| user_field["id"]["uid"].as_str())
+        .or_else(|| user_field.as_str())
         .or_else(|| config["user"].as_str())
-        .unwrap_or("").to_string();
+        .unwrap_or("")
+        .to_string();
 
     // labels
     let labels = config["labels"].as_object()
@@ -342,69 +370,6 @@ pub async fn container_inspect(id: String) -> Result<ContainerDetail, String> {
         pid,
         raw_json,
     })
-}
-
-fn format_unix_ts(ts: i64) -> String {
-    // Simple ISO-like timestamp
-    let secs_per_day = 86400i64;
-    let secs_per_hour = 3600i64;
-    let secs_per_min = 60i64;
-
-    // Days since Unix epoch to date (simplified)
-    let days = ts / secs_per_day;
-    let remaining = ts % secs_per_day;
-    let hour = remaining / secs_per_hour;
-    let min = (remaining % secs_per_hour) / secs_per_min;
-    let sec = remaining % secs_per_min;
-
-    // Approximate year/month/day from days since epoch
-    let mut y = 1970i64;
-    let mut d = days;
-    loop {
-        let days_in_year = if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) {
-            366
-        } else {
-            365
-        };
-        if d < days_in_year {
-            break;
-        }
-        d -= days_in_year;
-        y += 1;
-    }
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let month_days = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    let mut m = 0usize;
-    for &md in &month_days {
-        if d < md {
-            break;
-        }
-        d -= md;
-        m += 1;
-    }
-
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        y,
-        m + 1,
-        d + 1,
-        hour,
-        min,
-        sec
-    )
 }
 
 #[tauri::command]

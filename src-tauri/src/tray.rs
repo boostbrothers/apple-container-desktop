@@ -6,20 +6,14 @@ use tauri::{
 
 use crate::cli::executor::{container_cmd, CliExecutor};
 use crate::cli::types::{ContainerListEntry, Container, SystemStatus};
+use crate::commands::system::container_version;
 
 async fn fetch_system_status() -> SystemStatus {
-    let result = CliExecutor::run("container", &["system", "status"]).await;
-    match result {
-        Ok(stdout) => {
-            let running = stdout.to_lowercase().contains("running");
-            let version = CliExecutor::run("container", &["system", "version"])
-                .await
-                .unwrap_or_default();
-            SystemStatus {
-                running,
-                version: version.trim().to_string(),
-            }
-        }
+    match CliExecutor::run(container_cmd(), &["system", "status"]).await {
+        Ok(stdout) => SystemStatus {
+            running: stdout.to_lowercase().contains("running"),
+            version: container_version().await,
+        },
         Err(_) => SystemStatus::stopped(),
     }
 }
