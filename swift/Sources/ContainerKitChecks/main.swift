@@ -1,4 +1,5 @@
 import ContainerKit
+import CryptoKit
 import Foundation
 
 // CLT-only 환경에는 XCTest가 없어 `swift run ContainerKitChecks`로 검증한다.
@@ -179,6 +180,62 @@ do {
     checkEqual(statsOne.netIO, "1.00 KiB / 0 B", "stats: netIO")
     checkEqual(statsOne.blockIO, "0 B / 2.00 MiB", "stats: blockIO")
     checkEqual(statsOne.pids, "12", "stats: pids")
+
+    // ─── EnvCrypto (crypto.rs 테스트 4종 + 교차 구현 픽스처) ───
+    let key = SymmetricKey(data: Data(0..<32)) // 픽스처 생성에 쓴 것과 동일한 키
+
+    // test_encrypt_decrypt_roundtrip
+    let original = "super-secret-password-123!@#"
+    let encrypted = try EnvCrypto.encrypt(original, key: key)
+    checkEqual(encrypted.hasPrefix("enc:v1:"), true, "crypto: 접두사")
+    checkEqual(encrypted == original, false, "crypto: 암호문 != 평문")
+    checkEqual(try EnvCrypto.decrypt(encrypted, key: key), original, "crypto: roundtrip")
+
+    // test_decrypt_plaintext_passthrough
+    checkEqual(try EnvCrypto.decrypt("not-encrypted-value", key: key), "not-encrypted-value", "crypto: 평문 passthrough")
+
+    // test_is_encrypted
+    checkEqual(EnvCrypto.isEncrypted("plain-value"), false, "crypto: isEncrypted(평문)")
+    checkEqual(EnvCrypto.isEncrypted(encrypted), true, "crypto: isEncrypted(암호문)")
+
+    // test_ensure_encrypted_idempotent
+    let first = try EnvCrypto.ensureEncrypted("my-secret", key: key)
+    let second = try EnvCrypto.ensureEncrypted(first, key: key)
+    checkEqual(first, second, "crypto: ensureEncrypted 멱등")
+    checkEqual(try EnvCrypto.decrypt(second, key: key), "my-secret", "crypto: ensureEncrypted 복호화")
+
+    // Rust aes-gcm 크레이트(프로젝트와 동일 버전 계열)가 위 키로 생성한 실제 암호문 —
+    // 기존 Tauri 앱이 저장한 시크릿을 그대로 복호화할 수 있음을 증명한다.
+    let rustFixture = "enc:v1:ZGVmZ2hpamtsbW5vK2mxFQrEP/NODnKbvwYYmDbv7LgLgFXv59ZxhCcJLATpH0a0j5D84Q=="
+    checkEqual(try EnvCrypto.decrypt(rustFixture, key: key), "cross-impl-secret-검증", "crypto: Rust aes-gcm 교차 복호화")
+
+    // ─── EnvStore 모델 + 해석 ───
+    // serde가 쓰는 snake_case 레이아웃 그대로의 스토어 JSON.
+    let storeJSON = #"""
+    {"profiles":[{"id":"abc-123","name":"default","env_vars":[{"key":"A","value":"1","source":"manual","secret":false},{"key":"B","value":"enc:v1:xxxx","source":"dotenv","secret":true,"source_file":"/tmp/.env","enabled":true},{"key":"A","value":"2","source":"infisical","secret":false,"enabled":true},{"key":"C","value":"off","source":"manual","secret":false,"enabled":false}],"infisical_config":{"project_id":"p1","environment":"dev","token":"tok"}}]}
+    """#
+    let store = try JSONDecoder().decode(EnvStoreConfig.self, from: Data(storeJSON.utf8))
+    let profile = store.profiles[0]
+    checkEqual(profile.name, "default", "envstore: 프로파일 디코딩")
+    checkEqual(profile.envVars.count, 4, "envstore: env_vars 개수")
+    checkEqual(profile.envVars[0].enabled, true, "envstore: enabled 기본값 true")
+    checkEqual(profile.envVars[1].sourceFile, "/tmp/.env", "envstore: source_file 키")
+    checkEqual(profile.infisicalConfig?.projectId, "p1", "envstore: infisical project_id")
+    checkEqual(profile.infisicalConfig?.secretPath, "/", "envstore: secret_path 기본값")
+
+    let resolved = EnvStore.resolvedVars(of: profile)
+    checkEqual(resolved.map(\.key), ["A", "B"], "envstore: 해석 — disabled 제외, 중복 병합")
+    checkEqual(resolved[0].value, "2", "envstore: key 충돌 시 후순위 우선")
+
+    let masked = EnvStore.maskProfileSecrets(profile)
+    checkEqual(masked.envVars[1].value, "••••••••", "envstore: secret 마스킹")
+    checkEqual(masked.envVars[0].value, "1", "envstore: 비밀 아닌 값 보존")
+    checkEqual(masked.infisicalConfig?.token, "••••••••", "envstore: 토큰 마스킹")
+
+    // 저장 왕복 — 인코딩 후 재디코딩해도 동일
+    let reencoded = try JSONEncoder().encode(store)
+    let store2 = try JSONDecoder().decode(EnvStoreConfig.self, from: reencoded)
+    checkEqual(store2, store, "envstore: 인코딩 왕복 보존")
 } catch {
     failures += 1
     print("FAIL 픽스처 디코딩 예외: \(error)")

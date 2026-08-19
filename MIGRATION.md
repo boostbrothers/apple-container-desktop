@@ -64,9 +64,17 @@ Swift 쪽에 이관하지 않는다.
         확보 시 실제 출력으로 재검증할 것** (체크는 포매터 규칙 검증)
   - 체크 러너 64개 통과
   - [→ Phase 2] `container run` (인자 조합이 프로젝트 실행과 얽힘)
-- **Phase 2 — 서비스 계층**: projects.json/env-store.json Codable + 프로젝트
-  up/stop/rebuild(위상 정렬, env 조합), restart 정책 에뮬레이션(5s 폴링 감시),
-  CryptoKit 암호화, Infisical 연동, dotenv import, compose import/export.
+- **Phase 2 — 서비스 계층** (진행 중):
+  - [x] CryptoKit AES-256-GCM (`EnvCrypto`) — `enc:v1:` 포맷·평문 passthrough·이중
+        암호화 방지. **Rust aes-gcm이 생성한 실제 암호문을 교차 복호화로 검증**
+        (동일 키로 Rust 크레이트 픽스처 생성 → Swift 복호화 성공). Keychain 항목도
+        동일 service/account 재사용
+  - [x] env-store.json 모델 + load/save (`EnvStore`) — serde snake_case 레이아웃
+        그대로, enabled 필터 + key 충돌 후순위 우선 해석, 시크릿 마스킹/복호화
+  - [ ] projects.json 모델 (Project/Service 등 — 최대 스키마, 레거시 alias 포함)
+  - [ ] `container run` 인자 조립 + 프로젝트 up/stop/rebuild (위상 정렬, env 조합)
+  - [ ] restart 정책 에뮬레이션 (5s 폴링 감시 Task)
+  - [ ] Infisical 연동, dotenv import, compose import/export
 - **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
   검색, ANSI), 인스펙터 탭, 시트/확인 다이얼로그, 테마.
 - **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),
