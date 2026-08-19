@@ -8,6 +8,24 @@ import Foundation
 
 var failures = 0
 
+/// 백그라운드 스트림 태스크가 라인을 모으는 스레드 안전 수집기.
+final class LineCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+
+    func append(_ line: String) {
+        lock.lock()
+        lines.append(line)
+        lock.unlock()
+    }
+
+    func snapshot() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines
+    }
+}
+
 @MainActor
 func checkEqual<T: Equatable>(_ actual: T, _ expected: T, _ label: String, line: Int = #line) {
     if actual == expected {
@@ -312,6 +330,53 @@ do {
     let picked = ProjectRunner.filterBinding(
         bindVars, binding: ProjectEnvBinding(profileId: "p", selectAll: false, selectedKeys: ["SKIP_ME"]))
     checkEqual(picked.map(\.key), ["SKIP_ME"], "runner: 명시 선택 필터")
+
+    // ─── 오케스트레이터 이름 규칙·정책 (순수 함수) ───
+    checkEqual(ProjectOrchestrator.singleContainerName(projectId: "abcdef1234567890"),
+               "acd-project-abcdef12", "orch: 컨테이너명 = id 앞 8자")
+    checkEqual(ProjectOrchestrator.imageTag(projectName: "My Cool App"),
+               "acd-project-my-cool-app", "orch: 이미지 태그 소문자·공백 치환")
+    checkEqual(ProjectOrchestrator.serviceImageTag(projectName: "My App", serviceName: "Api Server"),
+               "acd-project-my-app-api-server", "orch: 서비스 이미지 태그")
+    checkEqual(ProjectOrchestrator.shouldRestart(policy: "always"), true, "orch: always 재시작")
+    checkEqual(ProjectOrchestrator.shouldRestart(policy: "on-failure"), true, "orch: on-failure 재시작(exit code 미구분)")
+    checkEqual(ProjectOrchestrator.shouldRestart(policy: "no"), false, "orch: no 재시작 안 함")
+
+    // ─── env 수집 파싱 ───
+    checkEqual(ProjectOrchestrator.dotenvEnvArgs("# comment\n\nA=1\nBAD_LINE\nB=2=3\n"),
+               ["-e", "A=1", "-e", "B=2=3"], "orch: dotenv 파싱 (원문 유지)")
+    checkEqual(ProjectOrchestrator.commandOutputEnvArgs(" K=V \n=novalue\n# c\nX=\n"),
+               ["-e", "K=V", "-e", "X="], "orch: env_command 출력 파싱 (빈 key 제외)")
+
+    // ─── 프로젝트(단일) run 인자 조립 ───
+    let projForRun = try JSONDecoder().decode(ProjectsConfig.self, from: Data(#"""
+    {"projects":[{"id":"abcdef1234567890","name":"myproj","workspace_path":"/ws","project_type":"dockerfile","ports":["8080:80"],"remote_debug":true,"volumes":[{"mount_type":"bind","source":"/s","target":"/t","readonly":true}],"working_dir":"/app","cpus":"2","memory":"1gb","network":"backend","startup_command":"npm start"}]}
+    """#.utf8)).projects[0]
+    let projArgs = ProjectRunner.projectRunArguments(
+        project: projForRun, containerName: "acd-project-abcdef12", imageTag: "img:1",
+        envArgs: ["-e", "A=1"])
+    checkEqual(projArgs, [
+        "run", "-d", "--name", "acd-project-abcdef12", "--label", "com.acd.project=myproj",
+        "-v", "/s:/t:ro", "-w", "/app", "--cpus", "2", "--memory", "1gb", "--network", "backend",
+        "-e", "A=1", "-p", "8080:80", "-p", "9229:9229", "img:1", "npm", "start",
+    ], "orch: 프로젝트 run 인자 (dockerfile_up 동일 순서)")
+
+    // ─── 프로세스 라인 스트리밍 (실제 sh 실행) ───
+    let collected = LineCollector()
+    let exitOK = try await CLIProcess.runStreaming(
+        executable: "/bin/sh", arguments: ["-c", "echo one; echo two"],
+        onLine: { collected.append($0) })
+    checkEqual(exitOK, 0, "stream: 정상 종료 코드")
+    checkEqual(collected.snapshot(), ["one", "two"], "stream: stdout 라인 순서")
+
+    let collected2 = LineCollector()
+    let exit3 = try await CLIProcess.runStreaming(
+        executable: "/bin/sh", arguments: ["-c", "echo err 1>&2; exit 3"],
+        onLine: { collected2.append($0) })
+    checkEqual(exit3, 3, "stream: 비정상 종료 코드 전달")
+    checkEqual(collected2.snapshot(), ["err"], "stream: stderr 라인 수신")
+
+    checkEqual(try CLIProcess.runShell("printf 'K=V\\n'", in: "/tmp"), "K=V\n", "stream: runShell stdout")
 } catch {
     failures += 1
     print("FAIL 픽스처 디코딩 예외: \(error)")

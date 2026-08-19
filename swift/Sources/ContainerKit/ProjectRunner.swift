@@ -99,6 +99,52 @@ public enum ProjectRunner {
         return args
     }
 
+    /// 프로젝트(단일 컨테이너) 경로의 run 인자 조립 (project.rs dockerfile_up 866-941행).
+    /// envArgs는 collect_env_args가 만든 ["-e", "KEY=VALUE", ...] 형태 그대로 받는다.
+    public static func projectRunArguments(
+        project: Project, containerName: String, imageTag: String, envArgs: [String]
+    ) -> [String] {
+        var args = ["run", "-d", "--name", containerName, "--label", "com.acd.project=\(project.name)"]
+
+        for vol in project.volumes {
+            let source = vol.source.trimmingCharacters(in: .whitespaces)
+            let target = vol.target.trimmingCharacters(in: .whitespaces)
+            if source.isEmpty || target.isEmpty { continue }
+            args.append("-v")
+            args.append(vol.readonly ? "\(source):\(target):ro" : "\(source):\(target)")
+        }
+
+        if let wd = project.workingDir?.trimmingCharacters(in: .whitespaces), !wd.isEmpty {
+            args += ["-w", wd]
+        }
+        if let cpus = project.cpus, !cpus.isEmpty {
+            args += ["--cpus", cpus]
+        }
+        if let memory = project.memory, !memory.isEmpty {
+            args += ["--memory", memory]
+        }
+        if let net = project.network?.trimmingCharacters(in: .whitespaces), !net.isEmpty {
+            args += ["--network", net]
+        }
+
+        args += envArgs
+
+        for port in project.ports {
+            let port = port.trimmingCharacters(in: .whitespaces)
+            if !port.isEmpty { args += ["-p", port] }
+        }
+        if project.remoteDebug {
+            args += ["-p", "\(project.debugPort):\(project.debugPort)"]
+        }
+
+        args.append(imageTag)
+
+        if let cmd = project.startupCommand, !cmd.trimmingCharacters(in: .whitespaces).isEmpty {
+            args += cmd.split(separator: " ").map(String.init)
+        }
+        return args
+    }
+
     /// 글로벌 env 바인딩 해석 — 프로파일 변수에 select/exclude 필터 적용
     /// (project.rs resolve_env_binding). 값은 복호화된 상태로 반환된다.
     public static func resolveEnvBinding(_ binding: ProjectEnvBinding) throws -> [(key: String, value: String)] {

@@ -76,10 +76,17 @@ Swift 쪽에 이관하지 않는다.
         디코딩 성공** (`swift run ContainerKitChecks --real-store`)
   - [x] `container run` 인자 조립 (`ProjectRunner.runArguments` — run_single_service와
         동일 순서) + depends_on 위상 정렬(입력 순서 보존으로 결정적화) + env 바인딩 필터
-  - [ ] 프로젝트 up/stop/rebuild 오케스트레이션 (빌드, rm -f, 이벤트 스트림,
-        `[done]`/`[error]` 센티널) — 로그 스트리밍 계층과 함께
-  - [ ] restart 정책 에뮬레이션 (5s 폴링 감시 Task)
-  - [ ] Infisical 연동, dotenv import, compose import/export
+  - [x] 프로젝트 up/stop/rebuild 오케스트레이션 (`ProjectOrchestrator` actor) —
+        init commands, 이미지 빌드/재사용, rm -f 후 run, 이벤트 문구와
+        `[done]`/`[error] ` 센티널 계약 유지. emit은 `@Sendable (String) -> Void` 클로저
+  - [x] 프로세스 라인 스트리밍 (`CLIProcess.runStreaming` — stdout/stderr 병렬 태스크,
+        실제 sh 실행으로 체크) + `runShell`(env_command용)
+  - [x] restart 정책 에뮬레이션 (actor 레지스트리 + 5s Task 폴링, 정책 판정 체크)
+  - [x] collect_env_args (dotenv → env_command → 프로젝트 env_vars 순, dockerfile
+        경로는 복호화 실패 전파·서비스 경로는 경고 후 스킵 — Rust 동작 그대로)
+  - [ ] Infisical 연동 (auto-sync는 현재 경고만 emit), dotenv import UI 커맨드,
+        compose import/export (serde_yaml 대응 — Yams 의존성 필요 여부 검토)
+  - [ ] 프로젝트/서비스 status 집계 (get_dockerfile_status/get_multi_service_status)
   - 미이관 노트: load_projects의 레거시 마이그레이션(colima-desktop 복사, 프로젝트
     필드→default 서비스 이관)은 0.3.0이 이미 수행하므로 생략 (project.rs:102-291)
 - **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
