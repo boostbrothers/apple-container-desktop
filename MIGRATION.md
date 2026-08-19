@@ -51,9 +51,15 @@ Swift 쪽에 이관하지 않는다.
 
 - **Phase 0 — 스캐폴드** ✅ (이번 커밋): 패키지 3타깃, CLI 실행기, `container list`
   파서 + 픽스처 체크 13개 통과, 앱 셸(사이드바 + Containers 목록).
-- **Phase 1 — ContainerKit 코어**: image/volume/network list 파서(픽스처 포팅),
-  system status/version, `system property list`(TOML) 읽기 전용 파서,
-  start/stop/restart/remove/prune/run, inspect(ContainerDetail 매핑), stats.
+- **Phase 1 — ContainerKit 코어** (부분 완료):
+  - [x] image/volume/network list 파서 (types.rs 픽스처 포팅, 체크 36개 통과)
+  - [x] system status/version (`system status` non-zero = 정지 판정 유지)
+  - [x] `system property list`(TOML) 읽기 전용 파서 + `setUnsupported` 문구
+  - [x] container start/stop/restart(stop+start)/remove(-f)/prune,
+        image delete/prune(-a), volume create/delete/prune, network create/delete/prune
+  - [ ] `container run` (인자 조합이 많아 프로젝트 실행 포팅과 함께)
+  - [ ] inspect (ContainerDetail 매핑 — commands/container.rs의 수동 매핑 포팅)
+  - [ ] stats (`--no-stream` 스냅샷 파싱)
 - **Phase 2 — 서비스 계층**: projects.json/env-store.json Codable + 프로젝트
   up/stop/rebuild(위상 정렬, env 조합), restart 정책 에뮬레이션(5s 폴링 감시),
   CryptoKit 암호화, Infisical 연동, dotenv import, compose import/export.

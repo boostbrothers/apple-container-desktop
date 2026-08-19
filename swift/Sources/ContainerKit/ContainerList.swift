@@ -107,4 +107,27 @@ public struct Container: Identifiable, Hashable, Sendable {
             try ContainerCLI.runJSONArray(["list", "-a", "--format", "json"])
         return entries.map(Container.init(entry:))
     }
+
+    public static func start(_ id: String) throws {
+        try ContainerCLI.run(["start", id])
+    }
+
+    public static func stop(_ id: String) throws {
+        try ContainerCLI.run(["stop", id])
+    }
+
+    /// CLI에 restart가 없어 stop+start 조합 (container.rs와 동일, 둘 다 에러 전파).
+    public static func restart(_ id: String) throws {
+        try ContainerCLI.run(["stop", id])
+        try ContainerCLI.run(["start", id])
+    }
+
+    public static func remove(_ id: String) throws {
+        try ContainerCLI.run(["delete", "-f", id])
+    }
+
+    @discardableResult
+    public static func prune() throws -> String {
+        try ContainerCLI.run(["prune"])
+    }
 }
