@@ -71,10 +71,17 @@ Swift 쪽에 이관하지 않는다.
         동일 service/account 재사용
   - [x] env-store.json 모델 + load/save (`EnvStore`) — serde snake_case 레이아웃
         그대로, enabled 필터 + key 충돌 후순위 우선 해석, 시크릿 마스킹/복호화
-  - [ ] projects.json 모델 (Project/Service 등 — 최대 스키마, 레거시 alias 포함)
-  - [ ] `container run` 인자 조립 + 프로젝트 up/stop/rebuild (위상 정렬, env 조합)
+  - [x] projects.json 모델 — `compose_networks`/`compose_volumes` alias 포함 전체
+        스키마. **이 머신의 실제 projects.json(프로젝트 4·서비스 9)·env-store.json
+        디코딩 성공** (`swift run ContainerKitChecks --real-store`)
+  - [x] `container run` 인자 조립 (`ProjectRunner.runArguments` — run_single_service와
+        동일 순서) + depends_on 위상 정렬(입력 순서 보존으로 결정적화) + env 바인딩 필터
+  - [ ] 프로젝트 up/stop/rebuild 오케스트레이션 (빌드, rm -f, 이벤트 스트림,
+        `[done]`/`[error]` 센티널) — 로그 스트리밍 계층과 함께
   - [ ] restart 정책 에뮬레이션 (5s 폴링 감시 Task)
   - [ ] Infisical 연동, dotenv import, compose import/export
+  - 미이관 노트: load_projects의 레거시 마이그레이션(colima-desktop 복사, 프로젝트
+    필드→default 서비스 이관)은 0.3.0이 이미 수행하므로 생략 (project.rs:102-291)
 - **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
   검색, ANSI), 인스펙터 탭, 시트/확인 다이얼로그, 테마.
 - **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),

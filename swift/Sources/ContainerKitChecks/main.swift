@@ -236,9 +236,107 @@ do {
     let reencoded = try JSONEncoder().encode(store)
     let store2 = try JSONDecoder().decode(EnvStoreConfig.self, from: reencoded)
     checkEqual(store2, store, "envstore: 인코딩 왕복 보존")
+
+    // ─── projects.json 모델 (serde snake_case + 레거시 alias) ───
+    let projectJSON = #"""
+    {"projects":[{"id":"p1","name":"myproj","workspace_path":"/ws","project_type":"dockerfile","compose_networks":[{"name":"backend"}],"compose_volumes":[{"name":"data","driver":"local"}],"services":[{"id":"s1","name":"api","is_default":true,"image":"node:24","ports":["3000:3000"],"env_binding":{"profile_id":"prof1","select_all":true,"excluded_keys":["SKIP_ME"]},"depends_on":["db"]},{"id":"s2","name":"db","image":"mongo:8"}]}]}
+    """#
+    let projects = try JSONDecoder().decode(ProjectsConfig.self, from: Data(projectJSON.utf8)).projects
+    let proj = projects[0]
+    checkEqual(proj.debugPort, 9229, "project: debug_port 기본값")
+    checkEqual(proj.activeProfile, "default", "project: active_profile 기본값")
+    checkEqual(proj.profiles, ["default"], "project: profiles 기본값")
+    checkEqual(proj.projectNetworks.map(\.name), ["backend"], "project: compose_networks alias")
+    checkEqual(proj.namedVolumes.map(\.name), ["data"], "project: compose_volumes alias")
+    checkEqual(proj.services.count, 2, "project: services 디코딩")
+    checkEqual(proj.services[0].envBinding.profileId, "prof1", "project: 서비스 env_binding")
+    checkEqual(proj.services[1].envBinding.selectAll, true, "project: env_binding 기본값")
+
+    // 재인코딩하면 alias가 아닌 정식 키로 저장된다 (serde와 동일)
+    let projData = try JSONEncoder().encode(proj)
+    let projText = String(decoding: projData, as: UTF8.self)
+    checkEqual(projText.contains("project_networks"), true, "project: 정식 키로 인코딩")
+    checkEqual(projText.contains("compose_networks"), false, "project: alias는 인코딩 안 함")
+
+    // ─── 위상 정렬 ───
+    let sorted = try ProjectRunner.sortServicesByDependency(proj.services)
+    checkEqual(sorted.map(\.name), ["db", "api"], "runner: depends_on 정렬 (db 먼저)")
+
+    var cyclic = proj.services
+    cyclic[1].dependsOn = ["api"] // api ↔ db 순환
+    do {
+        _ = try ProjectRunner.sortServicesByDependency(cyclic)
+        checkEqual(false, true, "runner: 순환 의존성은 에러여야 함")
+    } catch {
+        checkEqual(true, true, "runner: 순환 의존성 감지")
+    }
+
+    // ─── container run 인자 조립 (run_single_service와 동일 순서) ───
+    let svc = Service(
+        id: "s1", name: "api", image: "node:24",
+        ports: ["3000:3000", " ", "9000:9000"],
+        volumes: [
+            VolumeMount(mountType: "bind", source: "/src", target: "/app"),
+            VolumeMount(mountType: "volume", source: "data", target: "/data", readonly: true),
+            VolumeMount(mountType: "bind", source: " ", target: "/skip"),
+        ],
+        workingDir: "/app", remoteDebug: true, debugPort: nil,
+        network: "backend", cpus: "2", memory: "1gb"
+    )
+    let args = ProjectRunner.runArguments(
+        projectName: "myproj", service: svc, imageTag: "node:24",
+        envPairs: [("KEY", "val")], globalEnvPairs: [("GK", "gv")])
+    checkEqual(args, [
+        "run", "-d", "--name", "api", "--label", "com.acd.project=myproj",
+        "-v", "/src:/app", "-v", "data:/data:ro",
+        "-w", "/app", "--cpus", "2", "--memory", "1gb", "--network", "backend",
+        "-e", "KEY=val", "-e", "GK=gv",
+        "-p", "3000:3000", "-p", "9000:9000",
+        "-p", "9229:9229",
+        "node:24",
+    ], "runner: run 인자 순서·내용")
+
+    let cmdArgs = ProjectRunner.runArguments(
+        projectName: "p", service: Service(id: "s", name: "n", startupCommand: "npm run dev"),
+        imageTag: "img", envPairs: [], globalEnvPairs: [])
+    checkEqual(cmdArgs.suffix(4), ["img", "npm", "run", "dev"], "runner: startup command 분해")
+
+    // ─── env 바인딩 필터 ───
+    let bindVars = [
+        GlobalEnvVar(key: "A", value: "1", source: "manual", secret: false),
+        GlobalEnvVar(key: "SKIP_ME", value: "2", source: "manual", secret: false),
+    ]
+    let filtered = ProjectRunner.filterBinding(
+        bindVars, binding: ProjectEnvBinding(profileId: "p", selectAll: true, excludedKeys: ["SKIP_ME"]))
+    checkEqual(filtered.map(\.key), ["A"], "runner: select_all + 제외 필터")
+    let picked = ProjectRunner.filterBinding(
+        bindVars, binding: ProjectEnvBinding(profileId: "p", selectAll: false, selectedKeys: ["SKIP_ME"]))
+    checkEqual(picked.map(\.key), ["SKIP_ME"], "runner: 명시 선택 필터")
 } catch {
     failures += 1
     print("FAIL 픽스처 디코딩 예외: \(error)")
+}
+
+// 옵션 --real-store: 이 머신의 실제 저장 파일 디코딩 스모크.
+// 파일이 존재할 때만 읽고(부재 시 생성하는 load()의 부수효과 회피), 내용은 출력하지 않는다.
+if CommandLine.arguments.contains("--real-store") {
+    do {
+        if FileManager.default.fileExists(atPath: ProjectStore.storeURL.path) {
+            let projects = try ProjectStore.load()
+            print("ok   real: projects.json 디코딩 (프로젝트 \(projects.count)개, 서비스 \(projects.map(\.services.count).reduce(0, +))개)")
+        } else {
+            print("skip real: projects.json 없음")
+        }
+        if FileManager.default.fileExists(atPath: EnvStore.storeURL.path) {
+            let store = try EnvStore.load()
+            print("ok   real: env-store.json 디코딩 (프로파일 \(store.profiles.count)개)")
+        } else {
+            print("skip real: env-store.json 없음")
+        }
+    } catch {
+        failures += 1
+        print("FAIL real: 실제 저장 파일 디코딩 실패: \(error)")
+    }
 }
 
 if failures > 0 {
