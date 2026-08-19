@@ -6,87 +6,186 @@ struct AppleContainerDesktopApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .frame(minWidth: 1024, minHeight: 640) // §10.4 최소 크기
         }
+        .windowStyle(.hiddenTitleBar) // §10.2 unified titlebar
+        .defaultSize(width: 1200, height: 760)
     }
 }
 
-enum SidebarItem: String, CaseIterable, Identifiable {
+/// 사이드바 네비게이션 (기존 앱 Page 타입 대응, §22.1 3섹션 구조).
+enum Page: String, CaseIterable, Identifiable {
     case projects = "Projects"
     case environment = "Environment"
     case containers = "Containers"
     case images = "Images"
     case volumes = "Volumes"
     case networks = "Networks"
-    case settings = "Settings"
     case domains = "Domains"
     case registries = "Registries"
+    case settings = "Settings"
 
     var id: String { rawValue }
+
+    /// §16.3 프로젝트 심볼 어휘.
+    var symbol: String {
+        switch self {
+        case .projects: "folder"
+        case .environment: "key"
+        case .containers: "shippingbox"
+        case .images: "square.stack.3d.down.right"
+        case .volumes: "externaldrive"
+        case .networks: "network"
+        case .domains: "globe"
+        case .registries: "tray.full"
+        case .settings: "gearshape"
+        }
+    }
+
+    static let workspace: [Page] = [.projects, .environment]
+    static let objects: [Page] = [.containers, .images, .volumes, .networks]
+    static let system: [Page] = [.settings, .domains, .registries]
+}
+
+/// 사이드바 카운트 뱃지 + 데몬 상태 (Sidebar 상시 폴링 대응).
+/// ponytail: React Query는 3/5/10s 혼합이었지만 사이드바 집계는 5s 단일 주기로 통일.
+@MainActor
+@Observable
+final class SidebarStore {
+    private(set) var systemStatus = SystemStatus(running: false, version: "")
+    private(set) var counts: [Page: Int] = [:]
+
+    func run() async {
+        while !Task.isCancelled {
+            await refresh()
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    func refresh() async {
+        let snapshot = await Task.detached { () -> (SystemStatus, [Page: Int]) in
+            let status = ContainerSystem.status()
+            var counts: [Page: Int] = [:]
+            counts[.containers] = (try? Container.list().count) ?? 0
+            counts[.projects] = (try? ProjectStore.load().count) ?? 0
+            // 플러그인 서브커맨드는 서비스 정지 시 에러 → 0으로 표시
+            counts[.images] = (try? Image.list().count) ?? 0
+            counts[.volumes] = (try? Volume.list().count) ?? 0
+            counts[.networks] = (try? Network.list().count) ?? 0
+            return (status, counts)
+        }.value
+        systemStatus = snapshot.0
+        counts = snapshot.1
+    }
 }
 
 struct ContentView: View {
-    @State private var selection: SidebarItem? = .containers
+    @State private var selection: Page? = .containers
+    @State private var sidebar = SidebarStore()
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Workspace") {
-                    ForEach([SidebarItem.projects, .environment]) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                Section("Objects") {
-                    ForEach([SidebarItem.containers, .images, .volumes, .networks]) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                Section("System") {
-                    ForEach([SidebarItem.settings, .domains, .registries]) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
+                sidebarSection("Workspace", pages: Page.workspace)
+                sidebarSection("Objects", pages: Page.objects)
+                sidebarSection("System", pages: Page.system)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+            .safeAreaInset(edge: .bottom) { DaemonStatusPill(store: sidebar) }
+            .task { await sidebar.run() }
         } detail: {
-            switch selection {
-            case .containers:
-                ContainersView()
-            default:
-                Text("Swift 이관 진행 중")
-                    .foregroundStyle(.secondary)
+            detailView
+                .navigationTitle(selection?.rawValue ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var detailView: some View {
+        switch selection {
+        case .containers:
+            ContainersView()
+        default:
+            EmptyState(
+                icon: selection?.symbol ?? "hammer",
+                title: selection?.rawValue ?? "",
+                message: "Swift 이관 진행 중")
+        }
+    }
+
+    private func sidebarSection(_ title: String, pages: [Page]) -> some View {
+        Section {
+            ForEach(pages) { page in
+                Label(page.rawValue, systemImage: page.symbol)
+                    .font(.higBody)
+                    .badge(sidebar.counts[page] ?? 0)
+                    .tag(page)
             }
+        } header: {
+            Text(title.uppercased())
+                .font(.higSectionHeader)
+                .foregroundStyle(.secondary)
         }
     }
 }
 
-struct ContainersView: View {
-    @State private var containers: [ContainerKit.Container] = []
+/// 사이드바 하단 데몬 상태 pill + start/restart (§20.1의 인앱 대응).
+struct DaemonStatusPill: View {
+    let store: SidebarStore
+    @State private var busy = false
     @State private var errorMessage: String?
 
     var body: some View {
-        Group {
-            if let errorMessage {
-                Text(errorMessage)
+        HStack(spacing: 8) {
+            Circle()
+                .fill(store.systemStatus.running ? Color.green : Color.secondary)
+                .frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(store.systemStatus.running ? "Running" : "Stopped")
+                    .font(.higSubheadline)
+                Text(store.systemStatus.version.isEmpty ? "Apple Container" : "v\(store.systemStatus.version)")
+                    .font(.higFootnote)
                     .foregroundStyle(.secondary)
-                    .padding()
-            } else {
-                List(containers) { container in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(container.name)
-                        Text("\(container.image) · \(container.state)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            }
+            Spacer()
+            if busy {
+                ProgressView().controlSize(.small)
+            } else if store.systemStatus.running {
+                Button {
+                    runSystemAction { try ContainerSystem.restart() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
+                .buttonStyle(.borderless)
+                .help("Restart container system") // 아이콘 전용 버튼 Tooltip 필수
+                .accessibilityLabel("Restart container system")
+            } else {
+                Button {
+                    runSystemAction { try ContainerSystem.start() }
+                } label: {
+                    Image(systemName: "play.fill")
+                }
+                .buttonStyle(.borderless)
+                .help("Start container system")
+                .accessibilityLabel("Start container system")
             }
         }
-        .navigationTitle("Containers")
-        .task {
-            do {
-                containers = try await Task.detached { try ContainerKit.Container.list() }.value
-            } catch {
-                errorMessage = String(describing: error)
-            }
+        .padding(10)
+        .glassPanel(cornerRadius: 8)
+        .padding(10)
+        .alert("Container system", isPresented: .init(
+            get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func runSystemAction(_ work: @escaping @Sendable () throws -> Void) {
+        busy = true
+        runCLI(work, onError: { errorMessage = $0; busy = false }) {
+            await store.refresh()
+            busy = false
         }
     }
 }

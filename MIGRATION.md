@@ -92,8 +92,23 @@ Swift 쪽에 이관하지 않는다.
         compose import/export (serde_yaml 대응 — Yams 의존성 필요 여부 검토)
   - 미이관 노트: load_projects의 레거시 마이그레이션(colima-desktop 복사, 프로젝트
     필드→default 서비스 이관)은 0.3.0이 이미 수행하므로 생략 (project.rs:102-291)
-- **Phase 3 — UI**: 화면 12개를 DESIGN.md HIG 규칙대로. 로그 뷰(링버퍼, follow/pause,
-  검색, ANSI), 인스펙터 탭, 시트/확인 다이얼로그, 테마.
+- **Phase 3 — UI** (진행 중, DESIGN.md HIG 규칙 준수):
+  - [x] **Liquid Glass 전략 확정**: 이 CLT SDK에서 `.glassEffect()`가
+        `#available(macOS 26.0, *)` 가드 하에 컴파일됨(스모크 검증) → 네이티브 glass
+        + `.ultraThinMaterial` 폴백 + Reduce Transparency 시 솔리드 (§11.4)
+  - [x] 디자인 시스템 프리미티브 (`DesignSystem.swift`): §18.4 타입 스케일,
+        GlassPanel, StatusBadge(색+아이콘), PageHeader, EmptyState, SectionCard,
+        ListRow, 파괴적 확인 다이얼로그 패턴. 아이콘 버튼 `.help` 툴팁 의무 준수
+  - [x] 크롬: hiddenTitleBar + NavigationSplitView(180–320pt 사이드바), 3섹션
+        사이드바 + 카운트 뱃지 + 하단 데몬 상태 pill(start/restart), 최소 1024×640
+  - [x] 폴링: 범용 `PollingStore`(@Observable, 백그라운드 fetch → 메인 게시).
+        containers 3s, 사이드바 집계 5s 단일 주기(원래 3/5/10s 혼합의 단순화)
+  - [x] Containers 목록: 프로젝트 그룹핑+Standalone, All/Running/Stopped 세그먼트,
+        행 액션(start/stop/restart/copy ID/delete 확인)·컨텍스트 메뉴·prune, 빈 상태
+  - [x] 실행 스모크: 빌드된 바이너리 3초 구동 확인 (크래시 없음)
+  - [ ] Images/Volumes/Networks 목록 (Containers 패턴 복제 — 병렬 fan-out 예정)
+  - [ ] Container Inspect(탭 5종) + Logs 뷰(링버퍼, follow/pause, 검색)
+  - [ ] Projects/Environment/Domains/Registries/Settings 4종/Onboarding
 - **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),
   온보딩, 터미널 exec(AppleScript 분기), DNS 관리자 권한 상승, `.app` 번들 패키징,
   Sparkle 2 업데이터 + CI(appcast — 기존 minisign/latest.json 재사용 불가).
