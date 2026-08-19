@@ -51,15 +51,19 @@ Swift 쪽에 이관하지 않는다.
 
 - **Phase 0 — 스캐폴드** ✅ (이번 커밋): 패키지 3타깃, CLI 실행기, `container list`
   파서 + 픽스처 체크 13개 통과, 앱 셸(사이드바 + Containers 목록).
-- **Phase 1 — ContainerKit 코어** (부분 완료):
-  - [x] image/volume/network list 파서 (types.rs 픽스처 포팅, 체크 36개 통과)
+- **Phase 1 — ContainerKit 코어** ✅ (`container run`만 Phase 2로 이동):
+  - [x] image/volume/network list 파서 (types.rs 픽스처 포팅)
   - [x] system status/version (`system status` non-zero = 정지 판정 유지)
   - [x] `system property list`(TOML) 읽기 전용 파서 + `setUnsupported` 문구
   - [x] container start/stop/restart(stop+start)/remove(-f)/prune,
         image delete/prune(-a), volume create/delete/prune, network create/delete/prune
-  - [ ] `container run` (인자 조합이 많아 프로젝트 실행 포팅과 함께)
-  - [ ] inspect (ContainerDetail 매핑 — commands/container.rs의 수동 매핑 포팅)
-  - [ ] stats (`--no-stream` 스냅샷 파싱)
+  - [x] inspect — 실제 1.0.0 출력을 이 머신에서 채취해 픽스처화(정지 컨테이너).
+        1.0.0은 `workingDirectory`·`user.raw.userString`을 사용, `cwd`/문자열 user는 미이관
+  - [x] stats — 정지 컨테이너의 `[]` → emptyResult 에러 경로는 실제 출력으로 검증.
+        happy-path 필드명(memoryUsageBytes 등)은 Rust 코드 기준 — **실행 중 컨테이너
+        확보 시 실제 출력으로 재검증할 것** (체크는 포매터 규칙 검증)
+  - 체크 러너 64개 통과
+  - [→ Phase 2] `container run` (인자 조합이 프로젝트 실행과 얽힘)
 - **Phase 2 — 서비스 계층**: projects.json/env-store.json Codable + 프로젝트
   up/stop/rebuild(위상 정렬, env 조합), restart 정책 에뮬레이션(5s 폴링 감시),
   CryptoKit 암호화, Infisical 연동, dotenv import, compose import/export.

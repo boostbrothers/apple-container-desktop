@@ -6,6 +6,8 @@ public enum ContainerCLIError: Error, CustomStringConvertible {
     /// (image/volume/network/registry/system property/system dns) 호출 시.
     case pluginsUnavailable
     case failed(exitCode: Int32, stderr: String)
+    /// 결과 배열이 비어 있음 (예: 정지 컨테이너의 stats는 `[]`).
+    case emptyResult(String)
 
     public var description: String {
         switch self {
@@ -15,6 +17,8 @@ public enum ContainerCLIError: Error, CustomStringConvertible {
             return "Plugins are unavailable. Start the container system services and retry."
         case .failed(let code, let stderr):
             return "container 종료 코드 \(code): \(stderr)"
+        case .emptyResult(let what):
+            return "\(what) 결과가 비어 있음"
         }
     }
 }

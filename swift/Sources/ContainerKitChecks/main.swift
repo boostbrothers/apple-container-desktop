@@ -68,6 +68,11 @@ container            1.0.0    release  unspecified
 container-apiserver  1.0.0    release  unspecified
 """
 
+/// 이 머신의 실제 `container inspect schema-registry` 출력 (1.0.0, 정지 상태).
+let inspectStopped100 = #"""
+[{"configuration":{"capAdd":[],"capDrop":[],"creationDate":"1970-01-01T00:00:00Z","dns":{"domain":"ddocdoc.local","nameservers":[],"options":[],"searchDomains":[]},"id":"schema-registry","image":{"descriptor":{"digest":"sha256:ae0695b092314be82fe32058c276d99224855090a77ec169423cf82e02d5e3ac","mediaType":"application\/vnd.docker.distribution.manifest.list.v2+json","size":743},"reference":"docker.io\/confluentinc\/cp-schema-registry:7.8.0"},"initProcess":{"arguments":[],"environment":["SCHEMA_REGISTRY_HOST_NAME=schema-registry.ddocdoc.local","container=oci","PATH=\/usr\/local\/sbin:\/usr\/local\/bin:\/usr\/sbin:\/usr\/bin:\/sbin:\/bin","SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS=kafka.ddocdoc.local:9092","COMPONENT=schema-registry","SCHEMA_REGISTRY_LISTENERS=http:\/\/0.0.0.0:8081","LANG=C.UTF-8","LD_LIBRARY_PATH=\/usr\/local\/lib64:\/usr\/local\/lib:","CUB_CLASSPATH=\"\/usr\/share\/java\/cp-base-new\/*\""],"executable":"\/etc\/confluent\/docker\/run","rlimits":[],"supplementalGroups":[],"terminal":false,"user":{"raw":{"userString":"appuser"}},"workingDirectory":"\/app"},"labels":{"com.acd.project":"ddocdoc-local-machine"},"mounts":[{"destination":"\/app","options":[],"source":"\/Users\/yoonho.go\/workspace\/ddocdoc-local-machine\/","type":{"virtiofs":{}}}],"networks":[{"network":"default","options":{"hostname":"schema-registry.ddocdoc.local.","mtu":1280}}],"platform":{"architecture":"arm64","os":"linux"},"publishedPorts":[{"containerPort":8081,"count":1,"hostAddress":"0.0.0.0","hostPort":8081,"proto":"tcp"}],"publishedSockets":[],"readOnly":false,"resources":{"cpuOverhead":1,"cpus":4,"memoryInBytes":1073741824},"rosetta":false,"runtimeHandler":"container-runtime-linux","ssh":false,"sysctls":{},"useInit":false,"virtualization":false},"id":"schema-registry","status":{"networks":[],"state":"stopped"}}]
+"""#
+
 do {
     // parses_container_list_1_0_0
     let running: [ContainerListEntry] = try ContainerCLI.decodeJSONArray(list100)
@@ -132,6 +137,48 @@ do {
     // system version 테이블 파싱 (system.rs 문서 주석의 1.0.0 출력)
     checkEqual(ContainerSystem.parseVersionTable(versionTable100), "1.0.0", "version: 테이블에서 container 행")
     checkEqual(ContainerSystem.parseVersionTable("  0.9.0\n"), "0.9.0", "version: 단일 라인 폴백")
+
+    // container inspect (실제 1.0.0 출력 픽스처, 정지 상태)
+    let detail = try ContainerDetail.parse(inspectOutput: inspectStopped100)
+    checkEqual(detail.id, "schema-registry", "inspect: id")
+    checkEqual(detail.image, "docker.io/confluentinc/cp-schema-registry:7.8.0", "inspect: image")
+    checkEqual(detail.state, "stopped", "inspect: state")
+    checkEqual(detail.status, "stopped", "inspect: status")
+    checkEqual(detail.created, "1970-01-01T00:00:00Z", "inspect: created")
+    checkEqual(detail.platform, "linux/arm64", "inspect: platform")
+    checkEqual(detail.envVars.count, 9, "inspect: envVars 개수")
+    checkEqual(detail.envVars.first, "SCHEMA_REGISTRY_HOST_NAME=schema-registry.ddocdoc.local", "inspect: envVars[0]")
+    checkEqual(detail.ports, [PortBinding(containerPort: "8081", hostPort: "8081", proto: "tcp")], "inspect: ports")
+    checkEqual(detail.mounts, [MountInfo(mountType: "virtiofs", source: "/Users/yoonho.go/workspace/ddocdoc-local-machine/", destination: "/app")], "inspect: mounts (type 키 추출)")
+    checkEqual(detail.networks.count, 0, "inspect: 정지 상태 런타임 네트워크 없음")
+    checkEqual(detail.cmd, "", "inspect: cmd (빈 arguments)")
+    checkEqual(detail.entrypoint, "/etc/confluent/docker/run", "inspect: entrypoint")
+    checkEqual(detail.hostname, "schema-registry.ddocdoc.local", "inspect: 구성 hostname 폴백 + 점 제거")
+    checkEqual(detail.workingDir, "/app", "inspect: workingDirectory")
+    checkEqual(detail.user, "appuser", "inspect: user.raw.userString")
+    checkEqual(detail.labels, [LabelEntry(key: "com.acd.project", value: "ddocdoc-local-machine")], "inspect: labels")
+    checkEqual(detail.restartPolicy, "", "inspect: restartPolicy 부재")
+    checkEqual(detail.pid, nil, "inspect: pid 부재")
+    checkEqual(detail.rawJSON.contains("\"id\" : \"schema-registry\"") || detail.rawJSON.contains("\"id\":\"schema-registry\""), true, "inspect: rawJSON 보존")
+
+    // container stats — 정지 컨테이너의 실제 출력은 `[]` → emptyResult
+    do {
+        _ = try ContainerStats.parse("[]")
+        checkEqual(false, true, "stats: 빈 배열은 에러여야 함")
+    } catch let e as ContainerCLIError {
+        checkEqual(e.description, "stats 결과가 비어 있음", "stats: 빈 배열 → emptyResult")
+    }
+
+    // stats 단위 포매터 (container.rs 로컬 format_bytes와 동일 규칙)
+    let statsOne = try ContainerStats.parse(
+        #"[{"memoryUsageBytes":536870912,"memoryLimitBytes":1073741824,"networkRxBytes":1024,"networkTxBytes":0,"blockReadBytes":0,"blockWriteBytes":2097152,"cpuUsageUsec":1500000,"numProcesses":12}]"#)
+    checkEqual(statsOne.memoryUsage, "512.00 MiB", "stats: memoryUsage GiB/MiB 포맷")
+    checkEqual(statsOne.memoryLimit, "1.00 GiB", "stats: memoryLimit")
+    checkEqual(statsOne.memoryPercent, "50.0%", "stats: memoryPercent")
+    checkEqual(statsOne.cpuPercent, "1.50%", "stats: cpuUsageUsec → %.2f")
+    checkEqual(statsOne.netIO, "1.00 KiB / 0 B", "stats: netIO")
+    checkEqual(statsOne.blockIO, "0 B / 2.00 MiB", "stats: blockIO")
+    checkEqual(statsOne.pids, "12", "stats: pids")
 } catch {
     failures += 1
     print("FAIL 픽스처 디코딩 예외: \(error)")
