@@ -188,7 +188,11 @@ private struct ImagePullSheet: View {
                 .padding(8)
             }
             .frame(maxHeight: .infinity)
-            .glassPanel(cornerRadius: 6)
+            // 로그 본문은 콘텐츠 면이라 glass를 깔지 않는다 (DESIGN.md §11.6).
+            // ContainerLogsView와 같은 솔리드 잉크 레이어 — 모노스페이스 가독성이 우선.
+            .background(
+                Color(nsColor: .textBackgroundColor),
+                in: RoundedRectangle(cornerRadius: 6))
             .defaultScrollAnchor(.bottom)
 
             if let errorMessage {

@@ -8,7 +8,9 @@ Apple Container Desktop — [Apple Container](https://github.com/apple/container
 
 - **Language**: Swift 6 (strict concurrency)
 - **UI**: SwiftUI (AppKit 보조 — `NSApplicationDelegate`, `MenuBarExtra`, `osascript`)
-- **Build**: SwiftPM (`Package.swift`, `swift-tools-version: 6.0`), 배포 타깃 macOS 15+
+- **Build**: SwiftPM (`Package.swift`, `swift-tools-version: 6.0`), 배포 타깃 `.macOS(.v15)`
+- **Toolchain(실측)**: macOS SDK **26.5** / Swift **6.3.3** / full Xcode 없이 Command Line Tools만. `.macOS(.v26)`을 선언하려면 `swift-tools-version: 6.2` 이상이 필요하다 — tools 6.0에서는 `'v26' is unavailable` 에러다
+- **배포 타깃 v15 유지는 미결 사항이다.** v15면 macOS 26 전용 Liquid Glass API를 쓸 때마다 SDK + 런타임 이중 게이트가 필요하고, v26 + tools 6.2로 올리면 게이트 없이 쓸 수 있지만 macOS 15 사용자를 버린다. **임의로 올리지 말 것**
 - **Dependencies**: **Yams 하나**. compose YAML(사용자가 쓴 앵커·블록 스칼라·중첩)을 직접 파싱하지 않기 위한 것
 - **Encryption**: CryptoKit AES-256-GCM + Keychain (시크릿 저장)
 - **Container Runtime**: Apple Container CLI (`/opt/homebrew/bin/container` 또는 `/usr/local/bin/container`)
@@ -102,7 +104,16 @@ make clean
 - **편집 화면에서는 상태만 폴링한다.** `ProjectDetailView`가 그 예 — 프로젝트 파일까지 폴링하면 편집 중인 폼을 덮어써 입력이 사라진다. 파일은 진입 시 1회 + 명시적 Refresh/저장 후에만 다시 읽는다
 - **줄 스트리밍은 `lineStream`(GCD `readabilityHandler`)만 쓴다.** `FileHandle.bytes.lines`는 현재 실행자에서 블로킹 읽기를 해, actor의 직렬 실행자에서 stdout/stderr를 동시에 읽으면 데이터가 안 오는 쪽(보통 stderr)이 실행자를 붙잡아 다른 쪽을 굶긴다 — `container logs -f`가 줄을 쏟는데 0줄로 관측되던 원인. `CLIProcess.runStreaming`이 이 방식으로 두 파이프를 태스크 그룹에서 읽는다
 - **팔로우 프로세스 정리**: `logs -f` 같은 자식은 `LiveProcesses.shared`가 추적한다. Foundation `Process`에는 tokio의 `kill_on_drop`이 없으므로, 앱 종료 시점에 `LiveProcesses.shared.terminateAll()`을 반드시 부른다(`AppDelegate`)
-- **Liquid Glass는 항상 적용**: `DesignSystem.swift`의 `glassPanel()` — macOS 26 SDK가 있으면 네이티브 `.glassEffect()`, 없으면 `.ultraThinMaterial`, Reduce Transparency면 솔리드. SDK 세대 판정은 `#if canImport(FoundationModels)`(macOS 26 SDK에서 처음 등장). 컴파일러 버전으로 판정하면 swift.org 툴체인 + 구버전 SDK 조합에서 틀린다
+- **Liquid Glass는 항상 적용**: `DesignSystem.swift`의 `glassPanel()` — macOS 26 SDK가 있으면 네이티브 `.glassEffect()`, 없으면 `.ultraThinMaterial`, Reduce Transparency면 솔리드. SDK 세대 판정은 `#if canImport(FoundationModels)`(macOS 26 SDK에서 처음 등장). 컴파일러 버전으로 판정하면 swift.org 툴체인 + 구버전 SDK 조합에서 틀린다. 디자인 언어 정본은 **DESIGN.md §11**이고, 아래는 코드로 지켜야 하는 규칙만이다
+  - **현재 채택 수준**: glass는 `glassPanel()` 경유 `.glassEffect(in: .rect(cornerRadius:))` **하나뿐**이다. `GlassEffectContainer`·`glassEffectID`/`Union`/`Transition`·`.interactive()`·`.clear`·`.tint()`·`buttonStyle(.glass/.glassProminent)`·`ConcentricRectangle`·`backgroundExtensionEffect`·`scrollEdgeEffect*`는 **하나도 쓰지 않는다**. 즉 지금은 Liquid Glass를 "반투명 배경 머티리얼"로만 쓰고 있다 — 아래 규칙은 그걸 넘어설 때 지켜야 하는 것들이다
+  - **glass는 콘텐츠 위에 떠 있는 인터페이스 레이어용이다.** 카드·시트·HUD 툴바처럼 콘텐츠 위에 뜨는 표면에만 쓴다. **콘텐츠 자체(로그 본문·테이블 행·코드 블록)와 큰 배경 면에는 쓰지 않는다** — 윈도우/사이드바 배경은 `NavigationSplitView`·시스템 머티리얼이 이미 처리한다
+  - **glass on glass 금지.** glassPanel을 중첩하지 말 것. `SectionCard`는 이미 `glassPanel()`을 내장하므로 그 안의 행을 다시 감싸면 두 겹이 된다
+  - **인접한 glass가 둘 이상이면 `GlassEffectContainer`로 묶는다.** 안 묶으면 각 glass가 따로 렌더돼 블렌딩·모핑이 의도대로 나오지 않는다. **현재 코드에는 컨테이너가 한 곳도 없다** — 툴바 옆에 pill을 붙이는 식으로 glass 표면을 나란히 놓게 되면 그때 컨테이너를 도입할 것
+  - **중첩된 둥근 모서리는 동심(concentric)이어야 한다** — 안쪽 반경 = 바깥 반경 − 안쪽 여백. 손으로 계산하지 말고 `.rect(corners: .concentric)` / `ConcentricRectangle` / `.containerShape(.rect(cornerRadius:))`를 쓴다
+  - **탭 가능한 glass에는 `.interactive()`를 준다.** 반대로 정적인 패널에 붙이지 말 것
+  - **`.regular`가 기본, `.clear`는 뒤 콘텐츠가 강하게 비쳐야 할 때만** 쓰고 그 경우 텍스트 가독성 보조 레이어를 함께 깐다. `tint`는 장식이 아니라 의미·강조에만 — 남용하면 DESIGN.md의 단일 액센트 색 예산이 무너진다
+  - **접근성은 선택이 아니다.** Reduce Transparency 솔리드 폴백은 `GlassPanel`이 이미 처리한다. 모핑(`glassEffectID`/`glassEffectTransition`)을 도입하면 Reduce Motion에서 크로스페이드로 내려가는 분기를 **같은 커밋에** 넣을 것
+  - **v15 타깃에서 macOS 26 API를 쓰려면 이중 게이트가 필요하다** — 바깥은 SDK 판정 `#if canImport(FoundationModels)`, 안쪽은 런타임 `#available(macOS 26.0, *)`, 그리고 두 갈래 모두에 폴백 뷰. `#available`만으로는 SDK가 없을 때 **컴파일 자체가 안 된다**. 패턴 원본은 `GlassPanel`이니 새로 쓰지 말고 그대로 복사할 것. CI는 SDK < 26이면 `::warning::`을 내고 폴백으로 빌드된다
 - **창을 닫아도 앱이 살아있다**: `AppDelegate`가 종료를 막고 `MenuBarExtra`로 상주한다. 종료는 트레이 Quit만. `make smoke`가 이 정책을 검증한다
 - **Container Domains**: 내장 DNS(`container system dns create/delete/list`) 기반 도메인 라우팅. 기본 도메인 지정은 1.0.0에서 불가(아래 Resource Settings와 같은 이유)
 - **Environment Management**: 글로벌/프로젝트별 환경변수 프로파일, Infisical 연동, `enc:v1:` AES-GCM 암호화
@@ -192,6 +203,33 @@ container machine create/delete/list/inspect/logs/run/set
 | `EmptyState(icon:title:message:)` | View | 데이터 없음. 56pt hierarchical SF Symbol |
 | `StatusBadge(state:)` | View | `running`/`stopped`/`paused`/`not_created` 뱃지. 색 + SF Symbol + VoiceOver 라벨 동시 제공(색 의존 금지 규칙 충족) |
 | `DestructiveConfirmation` | `Identifiable` 값 (title/message/actionLabel/action) | 삭제·prune 확인. `@State var confirmation: DestructiveConfirmation?`에 담고 `.alert(_:isPresented:)` + `Button(role: .destructive)`로 띄운다. `action`은 `throws`이므로 `runCLI(action, onError:)`로 실행할 것 — 실패를 삼키면 삭제 실패가 성공처럼 보인다 |
+
+### Liquid Glass API (SDK 26.5 컴파일 확인 목록)
+
+`glassPanel()`은 **이 앱의 유일한 glass 진입점**이다. 새 glass 표면이 필요하면 화면 파일에서 `.background(.ultraThinMaterial)`이나 `.glassEffect()`를 직접 부르지 말고, `GlassPanel`(또는 `DesignSystem.swift`의 새 프리미티브)을 **확장**해서 쓴다 — 그래야 Reduce Transparency 폴백과 SDK 이중 게이트가 한 곳에 남는다. glass의 행동 규칙(레이어 전용·중첩 금지·컨테이너·동심 코너·접근성)은 위 **Architecture Notes**의 Liquid Glass 항목에 있다.
+
+아래는 이 저장소 툴체인(SDK 26.5)에서 **컴파일을 직접 확인한 API 전부**다. **여기 없는 API는 없다고 간주할 것**(상상해서 쓰지 말 것). `.macOS(.v15)` 타깃이므로 이 중 무엇을 쓰든 이중 게이트가 필요하다.
+
+| API | 용도 | 현재 사용 |
+|---|---|---|
+| `.glassEffect()` / `.glassEffect(.regular)` | 기본 glass | |
+| `.glassEffect(.clear)` | 뒤 콘텐츠가 강하게 비치는 변형 (가독성 보조 레이어 필요) | |
+| `.glassEffect(.identity)` | 효과 없음 — 조건부 분기용 | |
+| `.glassEffect(.regular.tint(_:))` | 의미·강조 틴트 | |
+| `.glassEffect(.regular.interactive())` | 탭 가능한 glass | |
+| `.glassEffect(in: .capsule)` | pill 모양 glass | |
+| `.glassEffect(in: .rect(cornerRadius:))` | 둥근 사각 glass | ✓ `GlassPanel` |
+| `GlassEffectContainer(spacing:) { … }` | 인접 glass 묶기 (블렌딩·모핑의 전제) | |
+| `.glassEffectID(_:in:)` (+ `@Namespace`) | 모핑 대상 식별 | |
+| `.glassEffectUnion(id:namespace:)` | 여러 glass를 한 덩어리로 병합 | |
+| `.glassEffectTransition(.matchedGeometry)` | 모핑 트랜지션 (Reduce Motion 분기 필수) | |
+| `.buttonStyle(.glass)` / `.buttonStyle(.glassProminent)` | glass 버튼 | |
+| `ConcentricRectangle()` | 동심 코너 도형 | |
+| `.glassEffect(in: .rect(corners: .concentric))` | 동심 코너 glass | |
+| `.containerShape(.rect(cornerRadius:))` | 자식의 동심 계산 기준 제공 | |
+| `.backgroundExtensionEffect()` | 배경을 가장자리 너머로 확장 | |
+| `.scrollEdgeEffectStyle(.soft, for: .all)` / `.scrollEdgeEffectHidden(true, for: .all)` | 스크롤 가장자리 효과 | |
+| `NSGlassEffectView` | AppKit 경로 | |
 
 ### 데이터 흐름 (`PollingStore.swift`)
 

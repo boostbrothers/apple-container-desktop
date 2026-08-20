@@ -21,7 +21,7 @@
 - **메뉴바 상주** — 메뉴바에서 Container 서비스 Start / Stop / Restart와 컨테이너별 빠른 액션. 창을 닫아도 앱은 메뉴바에 남습니다
 - **실시간 상태** — 사이드바의 데몬 상태 표시기와 항목 수 뱃지 (5초 주기 자동 갱신)
 - **온보딩** — Apple Container CLI 설치 및 서비스 실행 여부를 확인하는 3단계 안내 플로우
-- **Liquid Glass UI** — macOS 26 SDK로 빌드하면 네이티브 `.glassEffect()`, 그 외에는 `.ultraThinMaterial` 폴백. "투명도 줄이기" 설정에서는 솔리드 배경으로 대체됩니다
+- **Liquid Glass 표면** — 패널 배경 머티리얼에 적용됩니다. macOS 26에서는 네이티브 `.glassEffect()`, 그 이하에서는 vibrancy 기반 `.ultraThinMaterial` 폴백, "투명도 줄이기" 설정에서는 솔리드 배경으로 대체됩니다. 지금은 패널 표면에만 쓰고 있으며, 디자인 언어 전반으로 채택한 것은 아닙니다
 
 ## 스크린샷
 
@@ -31,9 +31,10 @@
 
 ### 사전 요구 사항
 
-- macOS 15+ (macOS 26에서 네이티브 Liquid Glass 적용)
+- macOS 15+ (macOS 26 권장) — macOS 26에서는 패널 표면이 네이티브 Liquid Glass로, 그 이하에서는 vibrancy 머티리얼 폴백으로 그려집니다
 - Apple Silicon Mac (arm64 전용)
 - [Apple Container](https://github.com/apple/container) 1.0.0 이상 설치 (`/opt/homebrew/bin` → `/usr/local/bin` → `/usr/bin` 순으로 바이너리를 찾습니다)
+- 네트워크 관리 기능은 Apple Container가 macOS 26+에서만 지원합니다
 
 ### 빠른 설치 (권장)
 
@@ -100,7 +101,8 @@ make dmg
 
 ### 개발 사전 요구 사항
 
-- Swift 6 툴체인 (Xcode 26 또는 Command Line Tools)
+- Swift 6 툴체인 — Command Line Tools만으로 충분합니다 (`xcode-select --install`). full Xcode는 필요 없습니다
+- 네이티브 Liquid Glass로 빌드하려면 **macOS 26 SDK**가 필요합니다. `.glassEffect()`는 런타임 가드(`#available(macOS 26.0, *)`)만으로는 컴파일되지 않아 SDK 세대를 `#if canImport(FoundationModels)`로 먼저 판정합니다. SDK가 26 미만이면 **빌드가 실패하는 게 아니라 조용히** `.ultraThinMaterial` 폴백으로 넘어갑니다 (CI는 이때 `::warning::`을 남깁니다)
 - [Apple Container](https://github.com/apple/container) 1.0.0 이상 설치
 
 ## 기술 스택
@@ -112,7 +114,7 @@ make dmg
 | 패키지 관리 | SwiftPM |
 | 의존성 | [Yams](https://github.com/jpsim/Yams) (compose YAML 파싱) — 유일한 외부 의존성 |
 | 상태 관리 | `@Observable` + `PollingStore` (주기적 CLI 폴링) |
-| 테마 | SwiftUI `.glassEffect()` / `.ultraThinMaterial` 폴백 |
+| 테마 | 패널 배경 머티리얼 — macOS 26 SDK + macOS 26 런타임에서 `.glassEffect()`, 그 외 `.ultraThinMaterial`, 투명도 줄이기에서는 솔리드 |
 | 아이콘 | SF Symbols |
 | 암호화 | CryptoKit AES-GCM + Keychain |
 | 패키징 | `scripts/make-app.sh` (ad-hoc 서명 .app) · `scripts/make-dmg.sh` |

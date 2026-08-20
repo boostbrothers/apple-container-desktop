@@ -22,7 +22,7 @@ Built with **Swift 6** + **SwiftUI**.
 - **Menu Bar Extra** — Container service Start / Stop / Restart, the container list with per-container Start / Stop / Restart / Remove, and Show Window. Closing the window keeps the app running in the menu bar
 - **Live Status** — Container service status and object counts in the sidebar, refreshed every 5 seconds
 - **Onboarding** — Three-step guided setup (Welcome → Apple Container check → Ready) with a sidebar guide
-- **Liquid Glass UI** — Native macOS 26 Liquid Glass, with `.ultraThinMaterial` on older versions and a solid fill when Reduce Transparency is on
+- **Liquid Glass Surfaces** — Panel backgrounds use the native `.glassEffect()` on macOS 26, `.ultraThinMaterial` vibrancy on older versions, and a solid fill when Reduce Transparency is on. Glass is applied to panel surfaces today, not adopted as a full design language
 
 ## Screenshots
 
@@ -32,7 +32,7 @@ Built with **Swift 6** + **SwiftUI**.
 
 ### Prerequisites
 
-- macOS 15+ (macOS 26 recommended)
+- macOS 15 or newer — macOS 26 recommended. On macOS 26 the panel surfaces render with native Liquid Glass and network management is available; on macOS 15 the surfaces fall back to vibrancy materials and the Networks screen has nothing to manage (Apple Container needs macOS 26 for networks)
 - Apple Silicon Mac (arm64 only)
 - [Apple Container](https://github.com/apple/container) **1.0.0 or newer** installed (resolved from `/opt/homebrew/bin`, `/usr/local/bin`, or `/usr/bin`)
 
@@ -93,6 +93,7 @@ Verification runs as an executable (`make check` → `swift run ContainerKitChec
 ### Development Prerequisites
 
 - Swift 6 toolchain — Xcode Command Line Tools is enough (`xcode-select --install`); no `.xcodeproj` and no `xcodebuild`
+- macOS 26 SDK **only if you want to build the native Liquid Glass path**. `.glassEffect()` needs that SDK to compile at all, so the source checks the SDK generation at compile time and falls back on its own: with an older SDK `swift build` still succeeds and the glass surfaces compile down to `.ultraThinMaterial` — silently, no error. `.github/workflows/release-swift.yml` prints a `::warning::` when it builds that way, so check the log if a release build looks flat
 - [Apple Container](https://github.com/apple/container) 1.0.0+ installed
 
 ## Tech Stack
@@ -103,7 +104,7 @@ Verification runs as an executable (`make check` → `swift run ContainerKitChec
 | UI | SwiftUI (deployment target macOS 15) |
 | Build | Swift Package Manager + `make` |
 | Dependencies | [Yams](https://github.com/jpsim/Yams) — the only one, for compose YAML |
-| Theme | Native `.glassEffect()` on the macOS 26 SDK, `.ultraThinMaterial` fallback |
+| Theme | Panel surfaces via `.glassEffect()` (macOS 26 SDK + macOS 26 runtime), `.ultraThinMaterial` otherwise, solid under Reduce Transparency |
 | Encryption | AES-GCM (CryptoKit) with the key in the macOS Keychain |
 | Container Runtime | Apple Container CLI (`container`) |
 
