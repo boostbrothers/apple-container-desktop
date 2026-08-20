@@ -196,17 +196,23 @@ Swift 쪽에 이관하지 않는다.
   배포 가능한 앱이 없어진다. Sparkle 도입도 이 결정에 묶여 있다(서명 없는 앱에
   업데이터를 붙여도 배포가 안 됨).
 
-## 검증 명령 요약
+## 실행·검증 커맨드
+
+`swift/Makefile`이 단일 진실 원천이다 (make는 CLT에 포함 — 새 도구 설치 불필요).
+`swift/`가 루트로 승격될 때 그대로 따라간다.
 
 ```bash
-cd swift
-swift build                                        # 경고 0이 기준
-swift run ContainerKitChecks                       # 순수 로직 체크
-swift run ContainerKitChecks --live --real-store    # 실제 CLI 호출 + 사용자 JSON 디코딩
-./scripts/make-app.sh && open .build/AppleContainerDesktop.app   # .app 번들
-./.build/debug/AppleContainerDesktop --force-onboarding          # 온보딩 화면
-./.build/debug/AppleContainerDesktop --smoke-close-window        # 창 닫기 정책
+make -C swift            # 사용 가능한 커맨드 목록
+make -C swift open       # .app 번들 만들어 실행 (권장)
+make -C swift run        # 개발용 — 터미널에 붙어서 실행, Ctrl-C로 종료
+make -C swift check      # 순수 로직 체크
+make -C swift check-live # 실제 CLI 호출 + 사용자 JSON 디코딩까지
+make -C swift smoke      # 온보딩 화면·창 닫기 정책 스모크
+make -C swift clean
 ```
+
+npm 습관용 포워딩(Phase 5에서 package.json과 함께 사라진다):
+`npm run app` / `npm run app:dev` / `npm run app:check`
 
 ## 이관하며 결정한 개선/변경
 
