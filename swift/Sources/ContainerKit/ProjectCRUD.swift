@@ -23,6 +23,8 @@ public enum ProjectCRUDError: Error, CustomStringConvertible, LocalizedError {
     case serviceNameTaken(String)
     case serviceNotFound
     case defaultServiceNotRemovable
+    /// Swift 전용 (Rust 원본 없음) — 마스킹된 시크릿의 복원 짝을 찾지 못해 저장을 거부한다.
+    case secretNeedsReentry(String)
 
     public var description: String {
         switch self {
@@ -38,6 +40,8 @@ public enum ProjectCRUDError: Error, CustomStringConvertible, LocalizedError {
             return "Service not found"
         case .defaultServiceNotRemovable:
             return "The default service cannot be removed."
+        case .secretNeedsReentry(let key):
+            return "Re-enter the value for secret “\(key)” before saving."
         }
     }
 
@@ -145,6 +149,38 @@ public enum ProjectCRUD {
                     result.services[s].envVars[e].value = old
                 }
             }
+        }
+        return result
+    }
+
+    /// 서비스 저장 직전 마스킹된 시크릿을 디스크의 값으로 되돌린다 (순수 함수).
+    ///
+    /// [addService]/[updateService]는 [preservingSecrets]를 타지 않는다 (그건 [updateProject]
+    /// 전용). 마스킹 플레이스홀더를 그대로 저장하면 기존 암호문이 파괴되므로, 사용자가 손대지
+    /// 않은 시크릿은 저장 직전에 디스크 값으로 복원한다. 키를 바꾼 채 값을 다시 입력하지 않으면
+    /// 복원할 짝이 없어 [ProjectCRUDError.secretNeedsReentry]로 **저장을 거부한다** —
+    /// 마스크 문자열을 값으로 심는 것보다 낫다.
+    ///
+    /// - Parameter stored: 디스크에 저장된 **같은 서비스**의 envVars. 마스킹된 시크릿이 없으면
+    ///   조회조차 하지 않는다.
+    public static func restoringServiceSecrets(
+        _ service: Service, stored: [EnvVarEntry]
+    ) throws -> Service {
+        guard service.envVars.contains(where: { $0.secret && $0.value == secretMask }) else {
+            return service
+        }
+        var result = service
+        for (index, entry) in result.envVars.enumerated()
+        where entry.secret && entry.value == secretMask {
+            // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
+            // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
+            guard let previous = stored.first(where: {
+                $0.secret && $0.profile == entry.profile
+                    && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
+            }) else {
+                throw ProjectCRUDError.secretNeedsReentry(entry.key)
+            }
+            result.envVars[index].value = previous.value
         }
         return result
     }

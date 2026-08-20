@@ -94,7 +94,7 @@ struct ServiceEditSheet: View {
         _excludedKeys = State(initialValue: Set(binding.excludedKeys))
         // 시크릿은 화면에 평문(또는 암호문)을 싣지 않는다. 호출자가 마스킹하지 않은
         // 서비스를 넘겨도 여기서 한 번 더 마스킹하고, 저장 시 손대지 않은 항목은
-        // 디스크 값으로 되돌린다 (`restoringServiceSecrets`).
+        // 디스크 값으로 되돌린다 (`ProjectCRUD.restoringServiceSecrets`).
         _envVars = State(initialValue: (service?.envVars ?? []).map { entry in
             var entry = entry
             if entry.secret { entry.value = secretMask }
@@ -591,7 +591,11 @@ struct ServiceEditSheet: View {
         busy = true
         error = nil
         runCLI({
-            let stored = try restoringServiceSecrets(built, projectId: pid)
+            let onDisk = try ProjectStore.load()
+                .first { $0.id == pid }?
+                .services.first { $0.id == built.id }?
+                .envVars ?? []
+            let stored = try ProjectCRUD.restoringServiceSecrets(built, stored: onDisk)
             if creating {
                 _ = try ProjectCRUD.addService(projectId: pid, service: stored)
             } else {
@@ -606,45 +610,6 @@ struct ServiceEditSheet: View {
             await onSaved()
         }
     }
-}
-
-// ─── 저장 보조 ───
-
-private struct ServiceEditError: Error, CustomStringConvertible {
-    let description: String
-}
-
-/// 마스킹된 시크릿을 디스크의 값으로 되돌린다.
-///
-/// `ProjectCRUD.addService`/`updateService`는 `preservingSecrets`를 타지 않는다
-/// (그건 `updateProject` 전용). 마스킹 플레이스홀더를 그대로 저장하면 기존 암호문이
-/// 파괴되므로, 사용자가 손대지 않은 시크릿은 저장 직전에 디스크 값으로 복원한다.
-/// 키를 바꾼 채 값을 다시 입력하지 않으면 복원할 짝이 없어 저장을 거부한다 —
-/// 마스크 문자열을 값으로 심는 것보다 낫다.
-private func restoringServiceSecrets(_ service: Service, projectId: String) throws -> Service {
-    guard service.envVars.contains(where: { $0.secret && $0.value == secretMask }) else {
-        return service
-    }
-    let stored = try ProjectStore.load()
-        .first { $0.id == projectId }?
-        .services.first { $0.id == service.id }?
-        .envVars ?? []
-
-    var result = service
-    for (index, entry) in result.envVars.enumerated()
-    where entry.secret && entry.value == secretMask {
-        // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
-        // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
-        guard let previous = stored.first(where: {
-            $0.secret && $0.profile == entry.profile
-                && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
-        }) else {
-            throw ServiceEditError(
-                description: "Re-enter the value for secret “\(entry.key)” before saving.")
-        }
-        result.envVars[index].value = previous.value
-    }
-    return result
 }
 
 // ─── 폼 프리미티브 (이 시트 전용) ───

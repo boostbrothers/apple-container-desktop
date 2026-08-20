@@ -134,7 +134,9 @@ Swift 쪽에 이관하지 않는다.
   - [x] 프로젝트 상세/서비스 편집 — `ProjectDetailView`(서비스 목록·프로젝트 설정·
         네트워크/볼륨) + `ServiceEditSheet`(18개 필드, env 바인딩, 시크릿 보존).
         Projects 목록에서 더블클릭 또는 메뉴 Open으로 진입
-  - **화면 이관 완료** (compose import/export만 미구현)
+  - [x] compose import/export — `ComposeIO`(Yams). 프로젝트 상세 오버플로우 메뉴에서
+        가져오기(확인 다이얼로그 경유)·내보내기. import→export→재import 왕복 검증
+  - **화면·기능 이관 완료**
 
 ### 이관 중 발견한 원본(Tauri) 결함
 
@@ -188,8 +190,23 @@ Swift 쪽에 이관하지 않는다.
   ContainerKit으로 옮기면 커버 가능(가장 위험한 경로)
   - 배포 제약: ad-hoc 서명은 로컬 실행 전용. 배포엔 Developer ID 서명 +
     hardened runtime + notarization 필요(미검증). universal 바이너리도 미지원(arm64만)
-- **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,
-  CI 교체, CLAUDE.md/README 갱신.
+- **Phase 5 — 컷오버** (사용자 결정 필요): Tauri(src/, src-tauri/) 제거,
+  swift/를 루트로 승격, CI 교체, CLAUDE.md/README 갱신.
+  **선행 조건**: 배포 서명(Developer ID)·notarization이 해결되기 전에 Tauri를 지우면
+  배포 가능한 앱이 없어진다. Sparkle 도입도 이 결정에 묶여 있다(서명 없는 앱에
+  업데이터를 붙여도 배포가 안 됨).
+
+## 검증 명령 요약
+
+```bash
+cd swift
+swift build                                        # 경고 0이 기준
+swift run ContainerKitChecks                       # 순수 로직 체크
+swift run ContainerKitChecks --live --real-store    # 실제 CLI 호출 + 사용자 JSON 디코딩
+./scripts/make-app.sh && open .build/AppleContainerDesktop.app   # .app 번들
+./.build/debug/AppleContainerDesktop --force-onboarding          # 온보딩 화면
+./.build/debug/AppleContainerDesktop --smoke-close-window        # 창 닫기 정책
+```
 
 ## 이관하며 결정한 개선/변경
 

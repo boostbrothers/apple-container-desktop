@@ -191,6 +191,11 @@ struct ProjectDetailView: View {
                         activeSheet = .console
                     }
                 }
+                Divider()
+                Button("Import docker-compose.yml…") { importCompose(project) }
+                    .disabled(busy || console.isRunning)
+                Button("Export docker-compose.yml…") { exportCompose(project) }
+                    .disabled(busy || console.isRunning)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -725,6 +730,56 @@ struct ProjectDetailView: View {
         }) {
             busy = false
             await load(reseed: reseed)
+        }
+    }
+
+    // MARK: - compose 가져오기 / 내보내기
+
+    /// compose 파일의 services·networks·volumes로 이 프로젝트의 해당 부분을 **교체**한다
+    /// (Rust import_compose와 동일). 되돌릴 수 없으므로 확인 다이얼로그를 거친다.
+    private func importCompose(_ project: Project) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.yaml]
+        panel.allowsOtherFileTypes = true // compose 파일은 확장자가 .yml인 경우가 많다
+        panel.message = "Select a docker-compose file to import"
+        panel.directoryURL = URL(fileURLWithPath: project.workspacePath)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let name = project.name
+        let workspace = project.workspacePath
+        confirmation = DestructiveConfirmation(
+            title: "Import from “\(url.lastPathComponent)”?",
+            message: "The services, networks, and volumes of this project are replaced "
+                + "by the ones in the compose file. This cannot be undone.",
+            actionLabel: "Import",
+            action: {
+                let parsed = try ComposeIO.importFile(
+                    path: url.path, name: name, workspacePath: workspace)
+                var project = try ProjectStore.find(projectId, in: ProjectStore.load())
+                project.services = parsed.services
+                project.projectNetworks = parsed.projectNetworks
+                project.namedVolumes = parsed.namedVolumes
+                try ProjectCRUD.updateProject(project)
+            })
+    }
+
+    private func exportCompose(_ project: Project) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.yaml]
+        panel.nameFieldStringValue = "docker-compose.yml"
+        panel.directoryURL = URL(fileURLWithPath: project.workspacePath)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let pid = projectId
+        busy = true
+        runCLI({
+            let project = try ProjectStore.find(pid, in: ProjectStore.load())
+            try ComposeIO.exportFile(project: project, path: url.path)
+        }, onError: {
+            busy = false
+            actionError = $0
+        }) {
+            busy = false
         }
     }
 

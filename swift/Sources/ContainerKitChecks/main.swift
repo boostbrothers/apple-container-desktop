@@ -682,6 +682,392 @@ if CommandLine.arguments.contains("--live") {
     }
 }
 
+do {
+    // ─── ComposeIO (project.rs import_compose/export_compose 포팅) ───────────────
+
+    /// 여러 서비스 + ports + volumes + environment(맵/리스트) + depends_on(리스트/맵) +
+    /// deploy limits + 최상위 networks/volumes(external 포함)를 모두 가진 실전형 compose.
+    let composeFixture = """
+    services:
+      web:
+        image: nginx:1.27
+        ports:
+          - "8080:80"
+          - 3000:3000
+          - 9000
+        volumes:
+          - ./src:/app/src
+          - data:/var/lib/data:ro
+          - /etc/localtime:/etc/localtime:ro
+        environment:
+          PORT: 5432
+          DEBUG: true
+          RATIO: 1.5
+          EMPTY:
+          NAME: "web app"
+        depends_on:
+          - db
+          - cache
+        command: ["npm", "run", "dev"]
+        working_dir: /app
+        restart: no
+        networks:
+          - frontend
+        deploy:
+          resources:
+            limits:
+              cpus: "2"
+              memory: 1g
+      db:
+        build:
+          context: .
+          dockerfile: Dockerfile.db
+        environment:
+          - POSTGRES_USER=admin
+          - POSTGRES_PASSWORD=s3cr3t
+          - NO_EQUALS
+          - =empty-key
+        depends_on:
+          cache:
+            condition: service_healthy
+        cpus: 1.5
+        mem_limit: 512m
+        restart: unless-stopped
+      cache:
+        image: redis:7
+        command: redis-server --appendonly yes
+    networks:
+      frontend:
+      backend:
+        driver: bridge
+      external_net:
+        external: true
+    volumes:
+      data:
+        driver: local
+      ext_vol:
+        external: true
+    """
+
+    // do/catch 대신 Result — 최상위 do 블록 안의 중첩 함수에서는 컴파일러가
+    // "catch 도달 불가"를 오탐한다(런타임에는 정상 동작). 경고 0을 유지하려고 우회.
+    func composeErrorText(_ yaml: String) -> String {
+        let result = Result {
+            try ComposeIO.project(fromComposeYAML: yaml, name: "p", workspacePath: "/tmp")
+        }
+        switch result {
+        case .success: return "<no error>"
+        case .failure(let error): return "\(error)"
+        }
+    }
+
+    let imported = try ComposeIO.project(
+        fromComposeYAML: composeFixture, name: "shop", workspacePath: "/tmp/shop")
+
+    // (1) 서비스는 문서 순서를 유지하고 첫 서비스가 기본 서비스가 된다
+    checkEqual(imported.services.map(\.name), ["web", "db", "cache"], "compose: 서비스 문서 순서")
+    checkEqual(imported.services.map(\.isDefault), [true, false, false], "compose: 첫 서비스가 default")
+    checkEqual(imported.name, "shop", "compose: 프로젝트 이름")
+    checkEqual(imported.workspacePath, "/tmp/shop", "compose: 워크스페이스 경로")
+
+    let web = imported.services[0]
+    // (2) image / build.dockerfile
+    checkEqual(web.image, "nginx:1.27", "compose: image")
+    checkEqual(web.dockerfile, nil, "compose: image 서비스는 dockerfile 없음")
+    // (3) ports — 문자열만 취한다 (bare `- 9000`은 Rust as_str()이 None이라 버려짐)
+    checkEqual(web.ports, ["8080:80", "3000:3000"], "compose: ports는 문자열만")
+    // (4) volumes — bind/volume 판정 + :ro
+    checkEqual(web.volumes?.count, 3, "compose: volumes 개수")
+    checkEqual(web.volumes?[0].mountType, "bind", "compose: ./src는 bind")
+    checkEqual(web.volumes?[0].source, "./src", "compose: volume source")
+    checkEqual(web.volumes?[0].target, "/app/src", "compose: volume target")
+    checkEqual(web.volumes?[0].readonly, false, "compose: volume readonly 기본값")
+    checkEqual(web.volumes?[1].mountType, "volume", "compose: named volume은 volume")
+    checkEqual(web.volumes?[1].readonly, true, "compose: :ro 반영")
+    // (5) environment 맵 형태 — 문서 순서 유지, Number/Bool 문자열화, 빈 값은 ""
+    checkEqual(web.envVars.map(\.key), ["PORT", "DEBUG", "RATIO", "EMPTY", "NAME"], "compose: env 맵 순서")
+    checkEqual(web.envVars.map(\.value), ["5432", "true", "1.5", "", "web app"], "compose: env 맵 값")
+    checkEqual(web.envVars.allSatisfy { $0.source == "manual" && !$0.secret && $0.profile == "default" },
+               true, "compose: env 엔트리 기본 필드")
+    // (6) depends_on 리스트 형태 · command 시퀀스 join · working_dir · networks 첫 항목
+    checkEqual(web.dependsOn, ["db", "cache"], "compose: depends_on 리스트")
+    checkEqual(web.startupCommand, "npm run dev", "compose: command 시퀀스는 공백 join")
+    checkEqual(web.workingDir, "/app", "compose: working_dir")
+    checkEqual(web.network, "frontend", "compose: networks 첫 항목")
+    // (7) 인용 없는 `restart: no` — serde_yaml은 문자열 "no" (Yams YAML 1.1 Bool 트랩 방어)
+    checkEqual(web.restart, "no", "compose: restart: no는 문자열")
+    // (8) deploy.resources.limits
+    checkEqual(web.cpus, "2", "compose: deploy limits cpus")
+    checkEqual(web.memory, "1g", "compose: deploy limits memory")
+
+    let db = imported.services[1]
+    // (9) build.dockerfile / environment 리스트 형태 / depends_on 맵 형태
+    checkEqual(db.image, nil, "compose: build 서비스는 image 없음")
+    checkEqual(db.dockerfile, "Dockerfile.db", "compose: build.dockerfile")
+    checkEqual(db.envVars.map(\.key), ["POSTGRES_USER", "POSTGRES_PASSWORD", ""],
+               "compose: env 리스트 — '='없는 항목은 버리고 '=v'는 빈 키")
+    checkEqual(db.envVars.map(\.value), ["admin", "s3cr3t", "empty-key"], "compose: env 리스트 값")
+    checkEqual(db.dependsOn, ["cache"], "compose: depends_on 맵은 키만")
+    // (10) cpus는 Number도 받고 memory(mem_limit)는 문자열만
+    checkEqual(db.cpus, "1.5", "compose: cpus 숫자 폴백")
+    checkEqual(db.memory, "512m", "compose: mem_limit 폴백")
+    checkEqual(db.restart, "unless-stopped", "compose: restart")
+
+    // (11) command 문자열 형태
+    checkEqual(imported.services[2].startupCommand, "redis-server --appendonly yes",
+               "compose: command 문자열")
+
+    // (12) 최상위 networks/volumes — external: true는 제외
+    checkEqual(imported.projectNetworks.map(\.name), ["frontend", "backend"],
+               "compose: networks(external 제외)")
+    checkEqual(imported.projectNetworks.map { $0.driver ?? "-" }, ["-", "bridge"],
+               "compose: network driver")
+    checkEqual(imported.namedVolumes.map(\.name), ["data"], "compose: volumes(external 제외)")
+    checkEqual(imported.namedVolumes.first?.driver, "local", "compose: volume driver")
+
+    // (13) parseVolume — Rust splitn(3, ':') 그대로 (빈 조각 유지, "ro"만 readonly)
+    let v1 = ComposeIO.parseVolume("/host/path")
+    checkEqual([v1.mountType, v1.source, v1.target], ["bind", "/host/path", "/host/path"],
+               "parseVolume: 조각 1개는 source=target")
+    let v2 = ComposeIO.parseVolume(":/data")
+    checkEqual([v2.mountType, v2.source, v2.target], ["volume", "", "/data"],
+               "parseVolume: 빈 source 유지")
+    let v3 = ComposeIO.parseVolume("vol:/data:rw")
+    checkEqual(v3.readonly, false, "parseVolume: rw는 readonly 아님")
+    let v4 = ComposeIO.parseVolume("vol:/data:ro")
+    checkEqual(v4.readonly, true, "parseVolume: ro는 readonly")
+    let v5 = ComposeIO.parseVolume("a:b:c:d")
+    checkEqual([v5.source, v5.target, String(v5.readonly)], ["a", "b", "false"],
+               "parseVolume: maxSplits 2 — 3번째 조각에 나머지가 남는다")
+
+    // (14) parseEnvironment — 리스트/맵/그 외
+    checkEqual(ComposeIO.parseEnvironment(["K=v", "NOEQ", "=x", "P=a=b"]).map { "\($0.key)=\($0.value)" },
+               ["K=v", "=x", "P=a=b"], "parseEnvironment: 리스트 형태")
+    checkEqual(ComposeIO.parseEnvironment(["Z": 1, "A": true, "M": 2.0, "S": "s", "N": NSNull()])
+                 .map { "\($0.key)=\($0.value)" },
+               ["A=true", "M=2.0", "N=", "S=s", "Z=1"], "parseEnvironment: 맵 형태(키 정렬)")
+    checkEqual(ComposeIO.parseEnvironment(nil).count, 0, "parseEnvironment: nil은 빈 배열")
+    checkEqual(ComposeIO.parseEnvironment("not-a-map").count, 0, "parseEnvironment: 스칼라는 빈 배열")
+
+    // (15) 에러 문구는 Rust 원본과 글자 그대로 동일
+    checkEqual(composeErrorText("version: '3'"), "No 'services' key found in compose file",
+               "compose: services 키 없음")
+    checkEqual(composeErrorText(""), "No 'services' key found in compose file",
+               "compose: 빈 문서")
+    checkEqual(composeErrorText("services: [a, b]"), "No 'services' key found in compose file",
+               "compose: services가 매핑이 아님")
+    checkEqual(composeErrorText("services:\n  web: {\n").hasPrefix("Failed to parse YAML: "), true,
+               "compose: YAML 파싱 실패 문구")
+
+    // (16) 폴백 동작 — 문자열 아닌 서비스 키는 "unnamed", 스칼라 서비스는 빈 서비스(에러 아님)
+    let odd = try ComposeIO.project(
+        fromComposeYAML: "services:\n  123:\n    image: x\n  web: nginx\n",
+        name: "odd", workspacePath: "/tmp")
+    checkEqual(odd.services.map(\.name), ["unnamed", "web"], "compose: 문자열 아닌 키는 unnamed")
+    checkEqual(odd.services[1].image, nil, "compose: 스칼라 서비스는 빈 서비스")
+    let empty = try ComposeIO.project(
+        fromComposeYAML: "services: {}\n", name: "e", workspacePath: "/tmp")
+    checkEqual(empty.services.count, 0, "compose: 빈 services 맵")
+
+    // (17) export — 키 순서와 인용 규칙이 serde_yaml 출력과 같다
+    var one = try ComposeIO.project(
+        fromComposeYAML: """
+        services:
+          app:
+            image: nginx
+            ports: ["8080:80"]
+            volumes: ["./a:/b", "vol:/c:ro"]
+            environment:
+              K: v
+              NUM: "5432"
+              BLANK: ""
+            networks: [net]
+            restart: always
+            depends_on: [dbsvc]
+            deploy:
+              resources:
+                limits:
+                  cpus: "2"
+                  memory: 1g
+        """, name: "one", workspacePath: "/tmp")
+    let exported = try ComposeIO.composeYAML(from: one)
+    checkEqual(exported, """
+    services:
+      app:
+        image: nginx
+        ports:
+        - 8080:80
+        volumes:
+        - ./a:/b
+        - vol:/c:ro
+        environment:
+          K: v
+          NUM: '5432'
+          BLANK: ''
+        networks:
+        - net
+        restart: always
+        depends_on:
+        - dbsvc
+        deploy:
+          resources:
+            limits:
+              cpus: '2'
+              memory: 1g
+    networks:
+      net: null
+    volumes:
+      vol: null
+
+    """, "export: 키 순서 · 인용 · 최상위 networks/volumes 수집")
+
+    // (18) export 생략 규칙 — restart "no"/"" 와 공백 working_dir는 쓰지 않는다
+    one.services[0].restart = "no"
+    one.services[0].workingDir = "   "
+    one.services[0].envVars = []
+    one.services[0].cpus = ""
+    one.services[0].memory = nil
+    let trimmed = try ComposeIO.composeYAML(from: one)
+    checkEqual(trimmed.contains("restart:"), false, "export: restart: no는 생략")
+    checkEqual(trimmed.contains("working_dir:"), false, "export: 공백 working_dir 생략")
+    checkEqual(trimmed.contains("environment:"), false, "export: 빈 env 생략")
+    checkEqual(trimmed.contains("deploy:"), false, "export: 빈 cpus/memory는 deploy 생략")
+
+    // (19) 서비스가 없는 프로젝트는 프로젝트 레벨 필드로 서비스 하나를 만든다
+    var single = try ComposeIO.project(
+        fromComposeYAML: "services: {}\n", name: "single-app", workspacePath: "/tmp")
+    single.image = "alpine:3"
+    single.ports = ["1234:1234"]
+    single.volumes = [ComposeIO.parseVolume("/host:/ctr")]
+    single.envVars = [EnvVarEntry(key: "A", value: "1", source: "manual")]
+    let singleYAML = try ComposeIO.composeYAML(from: single)
+    checkEqual(singleYAML, """
+    services:
+      single-app:
+        image: alpine:3
+        ports:
+        - 1234:1234
+        volumes:
+        - /host:/ctr
+        environment:
+          A: '1'
+
+    """, "export: 단일 모드 프로젝트는 프로젝트 이름의 서비스 하나")
+
+    // (20) 왕복 — export한 텍스트를 다시 import하면 export가 쓰는 필드가 모두 살아남는다
+    let round = try ComposeIO.project(
+        fromComposeYAML: try ComposeIO.composeYAML(from: imported),
+        name: "shop", workspacePath: "/tmp/shop")
+    checkEqual(round.services.map(\.name), imported.services.map(\.name), "왕복: 서비스 이름·순서")
+    checkEqual(round.services.map(\.image), imported.services.map(\.image), "왕복: image")
+    checkEqual(round.services.map(\.dockerfile), imported.services.map(\.dockerfile), "왕복: dockerfile")
+    checkEqual(round.services.map(\.ports), imported.services.map(\.ports), "왕복: ports")
+    checkEqual(round.services.map { $0.volumes ?? [] }, imported.services.map { $0.volumes ?? [] },
+               "왕복: volumes(mountType·readonly 포함)")
+    checkEqual(round.services.map(\.envVars), imported.services.map(\.envVars),
+               "왕복: env(순서·빈 값·숫자꼴 값)")
+    checkEqual(round.services.map(\.dependsOn), imported.services.map(\.dependsOn), "왕복: depends_on")
+    checkEqual(round.services.map(\.startupCommand), imported.services.map(\.startupCommand),
+               "왕복: command")
+    checkEqual(round.services.map(\.workingDir), imported.services.map(\.workingDir), "왕복: working_dir")
+    checkEqual(round.services.map(\.network), imported.services.map(\.network), "왕복: networks")
+    checkEqual(round.services.map(\.cpus), imported.services.map(\.cpus), "왕복: cpus")
+    checkEqual(round.services.map(\.memory), imported.services.map(\.memory), "왕복: memory")
+    checkEqual(round.projectNetworks, imported.projectNetworks, "왕복: 최상위 networks")
+    checkEqual(round.namedVolumes, imported.namedVolumes, "왕복: 최상위 volumes")
+    // restart "no"만 의도적으로 사라진다 (export가 "no"를 생략 — Rust와 동일)
+    checkEqual(round.services.map { $0.restart ?? "-" }, ["-", "unless-stopped", "-"],
+               "왕복: restart no는 export에서 생략된다")
+
+    // (21) 한글/공백/특수문자 env 값 왕복
+    var uni = single
+    uni.envVars = [
+        EnvVarEntry(key: "MSG", value: "한글 값 · with: colon", source: "manual"),
+        EnvVarEntry(key: "MULTI", value: "line1\nline2", source: "manual"),
+    ]
+    let uniRound = try ComposeIO.project(
+        fromComposeYAML: try ComposeIO.composeYAML(from: uni), name: "u", workspacePath: "/tmp")
+    checkEqual(uniRound.services.first?.envVars.map(\.value),
+               ["한글 값 · with: colon", "line1\nline2"], "왕복: 한글·콜론·개행 env 값")
+
+    // (22) 파일 래퍼 — exportFile → importFile 왕복, 없는 경로는 read 에러
+    let tmpCompose = FileManager.default.temporaryDirectory
+        .appendingPathComponent("acd-compose-check.yml").path
+    try ComposeIO.exportFile(project: imported, path: tmpCompose)
+    let fromDisk = try ComposeIO.importFile(path: tmpCompose, name: "shop", workspacePath: "/tmp/shop")
+    checkEqual(fromDisk.services.map(\.name), ["web", "db", "cache"], "파일: exportFile → importFile 왕복")
+    try? FileManager.default.removeItem(atPath: tmpCompose)
+    do {
+        _ = try ComposeIO.importFile(path: "/nonexistent/compose.yml", name: "x", workspacePath: "/tmp")
+        checkEqual("<no error>", "Failed to read file: ...", "파일: 없는 경로는 read 에러")
+    } catch {
+        checkEqual("\(error)".hasPrefix("Failed to read file: "), true, "파일: 없는 경로는 read 에러")
+    }
+
+} catch {
+    failures += 1
+    print("FAIL compose 블록 예외: \(error)")
+}
+
+// ─── 서비스 시크릿 복원 (마스킹 값이 암호문 자리에 저장되는 것을 막는 마지막 방어선) ───
+do {
+    func sv(_ key: String, _ value: String, secret: Bool = true, profile: String = "default")
+        -> EnvVarEntry {
+        EnvVarEntry(key: key, value: value, source: "manual", secret: secret, profile: profile)
+    }
+    let stored = [
+        sv("SECRET", "enc:v1:REAL"),
+        sv(" PADDED ", "enc:v1:PAD"),
+        sv("NOTSECRET", "plain", secret: false),
+        sv("DUAL", "enc:v1:DEF"),
+        sv("DUAL", "enc:v1:PROD", profile: "prod"),
+    ]
+    func restore(_ vars: [EnvVarEntry], stored: [EnvVarEntry] = stored) -> Result<Service, Error> {
+        var svc = Service(id: "s1", name: "api")
+        svc.envVars = vars
+        return Result { try ProjectCRUD.restoringServiceSecrets(svc, stored: stored) }
+    }
+    func values(_ result: Result<Service, Error>) -> [String] {
+        (try? result.get())?.envVars.map(\.value) ?? ["<throw>"]
+    }
+    func errorText(_ result: Result<Service, Error>) -> String {
+        switch result {
+        case .success: return "<no error>"
+        case .failure(let error): return "\(error)"
+        }
+    }
+
+    // (1) 마스크가 없으면 stored를 참조하지 않고 그대로 통과
+    checkEqual(values(restore([sv("A", "1", secret: false)], stored: [])), ["1"],
+               "secret: 마스크 없으면 그대로 통과")
+    // (2) 마스크 → 디스크 암호문 복원
+    checkEqual(values(restore([sv("SECRET", secretMask)])), ["enc:v1:REAL"],
+               "secret: 마스크는 기존 암호문으로 복원")
+    // (3) 짝이 없으면 저장 거부(throw) — 마스크가 저장되는 일은 없다
+    let renamed = restore([sv("RENAMED", secretMask)])
+    checkEqual(values(renamed), ["<throw>"], "secret: 짝 없는 마스크는 저장 거부")
+    checkEqual(errorText(renamed), "Re-enter the value for secret \u{201C}RENAMED\u{201D} before saving.",
+               "secret: 재입력 안내 문구")
+    // (4) 프로파일까지 일치해야 복원 — 다르면 거부
+    checkEqual(values(restore([sv("SECRET", secretMask, profile: "prod")])), ["<throw>"],
+               "secret: 프로파일 불일치는 거부")
+    // (5) 디스크 쪽이 secret=false면 복원 대상이 아니다 → 거부
+    checkEqual(values(restore([sv("NOTSECRET", secretMask)])), ["<throw>"],
+               "secret: 디스크가 비밀 아니면 거부")
+    // (6) 디스크 key에 공백이 있어도 trim 비교로 복원
+    checkEqual(values(restore([sv("PADDED", secretMask)])), ["enc:v1:PAD"],
+               "secret: 공백 있는 디스크 key도 복원")
+    // (7) 새로 입력한 값은 그대로 저장
+    checkEqual(values(restore([sv("SECRET", "newpw")])), ["newpw"],
+               "secret: 새 값은 유지")
+    // (8) secret=false인데 값이 우연히 마스크 문자열이면 손대지 않는다
+    checkEqual(values(restore([sv("LOOKSMASKED", secretMask, secret: false), sv("SECRET", secretMask)])),
+               [secretMask, "enc:v1:REAL"], "secret: 비밀 아닌 항목은 마스크 문자열도 그대로")
+    // (9) 같은 key라도 프로파일별로 독립 복원
+    checkEqual(values(restore([sv("DUAL", secretMask), sv("DUAL", secretMask, profile: "prod")])),
+               ["enc:v1:DEF", "enc:v1:PROD"], "secret: 프로파일별 독립 복원")
+}
+
 if failures > 0 {
     print("\(failures)개 체크 실패")
     exit(1)
