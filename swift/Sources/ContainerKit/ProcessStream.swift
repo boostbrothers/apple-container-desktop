@@ -35,14 +35,17 @@ public enum CLIProcess {
         let out = outPipe.fileHandleForReading
         let err = errPipe.fileHandleForReading
 
-        try await withThrowingTaskGroup(of: Void.self) { group in
+        // lineStream(GCD 기반)을 쓴다. FileHandle.bytes.lines는 현재 실행자에서
+        // 블로킹 읽기를 해, actor에서 호출하면 stderr가 stdout 전달을 굶는다
+        // (LineStream.swift 주석 참고).
+        await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                for try await line in out.bytes.lines { onLine(line) }
+                for await line in lineStream(out) { onLine(line) }
             }
             group.addTask {
-                for try await line in err.bytes.lines { onLine(line) }
+                for await line in lineStream(err) { onLine(line) }
             }
-            try await group.waitForAll()
+            await group.waitForAll()
         }
 
         process.waitUntilExit() // 파이프 EOF 후라 즉시 반환

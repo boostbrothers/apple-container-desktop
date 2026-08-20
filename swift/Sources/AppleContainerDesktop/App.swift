@@ -7,6 +7,11 @@ struct AppleContainerDesktopApp: App {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 1024, minHeight: 640) // §10.4 최소 크기
+                // 종료 시 `container logs -f` 등 팔로우 자식이 고아로 남지 않게 정리한다.
+                .onReceive(NotificationCenter.default.publisher(
+                    for: NSApplication.willTerminateNotification)) { _ in
+                    LiveProcesses.shared.terminateAll()
+                }
         }
         .windowStyle(.hiddenTitleBar) // §10.2 unified titlebar
         .defaultSize(width: 1200, height: 760)

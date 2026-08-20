@@ -111,8 +111,21 @@ Swift 쪽에 이관하지 않는다.
         Networks의 `default`는 삭제 비활성 + IPv6 뱃지
   - [x] 파괴적 액션 에러 표시 수정: `DestructiveConfirmation.action`을 throwing으로
         바꿔 삭제/prune 실패가 조용히 삼켜지지 않고 alert로 노출되게 함(4화면 8곳)
-  - [ ] Container Inspect(탭 5종) + Logs 뷰(링버퍼, follow/pause, 검색)
+  - [x] Container Inspect(탭 5종: Overview·Environment·Mounts·Network·Raw) +
+        Logs 뷰(5000줄 링버퍼, Follow/Pause, 필터, Clear/Copy/Export).
+        Containers 목록에서 NavigationStack으로 푸시(더블클릭 또는 메뉴)
+  - [x] **파이프 읽기 근본 수정**: `FileHandle.bytes.lines`는 현재 실행자에서 블로킹
+        읽기를 해, actor 직렬 실행자에서 stdout·stderr를 동시에 읽으면 데이터가 없는
+        stderr가 stdout을 굶는다 → **로그 뷰에 라인이 한 줄도 안 나오는 결함**.
+        GCD `readabilityHandler` 기반 공용 `lineStream`으로 교체(로그 스트리머 +
+        프로젝트 빌드 출력 양쪽 동일 결함이었음). 라이브 스모크로 실측 검증
+  - [x] `ContainerLogStreamer` 세대 토큰: 같은 id 재구독 시 이전 스트림의 늦은 stop이
+        새 프로세스를 죽이던 버그 수정. `LiveProcesses` + 앱 종료 시 `terminateAll()`로
+        `container logs -f` 고아 프로세스 방지(Rust `kill_on_drop` 대응물)
   - [ ] Projects/Environment/Domains/Registries/Settings 4종/Onboarding
+
+  검증 명령: `cd swift && swift build && swift run ContainerKitChecks --live --real-store`
+  (`--live`는 실제 CLI 호출·스트림 정리까지 실측, `--real-store`는 사용자 JSON 디코딩)
 - **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),
   온보딩, 터미널 exec(AppleScript 분기), DNS 관리자 권한 상승, `.app` 번들 패키징,
   Sparkle 2 업데이터 + CI(appcast — 기존 minisign/latest.json 재사용 불가).

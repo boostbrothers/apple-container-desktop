@@ -442,6 +442,69 @@ if CommandLine.arguments.contains("--real-store") {
     }
 }
 
+// 옵션 --live: 실제 container CLI를 호출하는 스모크. 픽스처 파싱으로는 잡히지 않는
+// "커맨드 인자가 실제로 맞는가", "스트림 취소가 자식 프로세스를 정리하는가"를 검증한다.
+// 컨테이너가 없거나 서비스가 정지면 건너뛴다(실패로 치지 않음).
+if CommandLine.arguments.contains("--live") {
+    do {
+        let all = try Container.list()
+        if let first = all.first {
+            // inspect: 실제 1.0.0 출력에 대해 커맨드+파싱이 동작하는지
+            let detail = try Container.inspect(first.id)
+            checkEqual(detail.id, first.id, "live: inspect id 일치")
+            checkEqual(detail.image.isEmpty, false, "live: inspect image 존재")
+
+            // 로그 스트림 — 지원되는 정리 경로 두 가지를 실측한다.
+            let baseline = LiveProcesses.shared.count
+            let streamer = ContainerLogStreamer()
+
+            // (a) 앱이 쓰는 경로: 소비 태스크 취소 → onTermination → 프로세스 종료
+            let liveLines = LineCollector()
+            let consumer = Task {
+                for await line in try await streamer.stream(id: first.id) {
+                    liveLines.append(line)
+                }
+            }
+            // 라인이 오거나 10초가 지날 때까지 대기 (CLI가 VM에 붙는 시간이 필요)
+            var elapsed = 0
+            while liveLines.snapshot().isEmpty, elapsed < 100 {
+                try await Task.sleep(for: .milliseconds(100))
+                elapsed += 1
+            }
+            checkEqual(LiveProcesses.shared.count, baseline + 1, "live: 스트림 자식 프로세스 추적")
+            checkEqual(liveLines.snapshot().isEmpty, false, "live: 로그 라인 수신")
+            consumer.cancel()
+            _ = await consumer.result
+
+            var waited = 0
+            while LiveProcesses.shared.count > baseline, waited < 30 {
+                try await Task.sleep(for: .milliseconds(100))
+                waited += 1
+            }
+            checkEqual(LiveProcesses.shared.count, baseline, "live: 소비 취소 시 자식 프로세스 정리")
+
+            // (b) 명시적 stop 경로 + 같은 id 재구독은 누적되지 않고 교체된다
+            let held = try await streamer.stream(id: first.id)
+            checkEqual(LiveProcesses.shared.count, baseline + 1, "live: 재구독 프로세스 추적")
+            _ = try await streamer.stream(id: first.id)
+            checkEqual(LiveProcesses.shared.count, baseline + 1, "live: 같은 id 재구독은 교체")
+            await streamer.stop(id: first.id)
+            checkEqual(LiveProcesses.shared.count, baseline, "live: 명시적 stop으로 정리")
+            _ = held
+        } else {
+            print("skip live: 컨테이너 없음")
+        }
+    } catch {
+        // 서비스 정지 등 환경 문제는 스킵, 그 외는 실패
+        if case ContainerCLIError.pluginsUnavailable = error {
+            print("skip live: 컨테이너 서비스 정지")
+        } else {
+            failures += 1
+            print("FAIL live: \(error)")
+        }
+    }
+}
+
 if failures > 0 {
     print("\(failures)개 체크 실패")
     exit(1)

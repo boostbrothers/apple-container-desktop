@@ -13,10 +13,18 @@ struct ContainersView: View {
         var id: String { rawValue }
     }
 
+    /// detail 컬럼 안에서 목록 → 상세/로그로 푸시하는 경로
+    /// (기존 앱은 컴포넌트 통째 교체였고, SwiftUI에서는 NavigationStack이 대응물).
+    enum Route: Hashable {
+        case inspect(String)
+        case logs(String)
+    }
+
     @State private var store = PollingStore(interval: .seconds(3)) { try Container.list() }
     @State private var filter: Filter = .all
     @State private var confirmation: DestructiveConfirmation?
     @State private var actionError: String?
+    @State private var path: [Route] = []
 
     private var containers: [Container] { store.value ?? [] }
 
@@ -43,6 +51,18 @@ struct ContainersView: View {
     }
 
     var body: some View {
+        NavigationStack(path: $path) {
+            listContent
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .inspect(let id): ContainerInspectView(containerID: id)
+                    case .logs(let id): ContainerLogsView(containerID: id)
+                    }
+                }
+        }
+    }
+
+    private var listContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             PageHeader("Containers", subtitle: "\(containers.count) total") {
                 Picker("Filter", selection: $filter) {
@@ -138,12 +158,16 @@ struct ContainersView: View {
     }
 
     enum RowAction {
-        case start, stop, restart, copyID, delete
+        case inspect, logs, start, stop, restart, copyID, delete
     }
 
     private func performAction(_ action: RowAction, on container: Container) {
         let id = container.id
         switch action {
+        case .inspect:
+            path.append(.inspect(id))
+        case .logs:
+            path.append(.logs(id))
         case .start:
             runCLI({ try Container.start(id) }, onError: { actionError = $0 }) { await store.refresh() }
         case .stop:
@@ -195,11 +219,16 @@ struct ContainerRow: View {
             .help("Container actions")
             .accessibilityLabel("\(container.name) actions")
         }
+        // macOS 관례: 더블클릭으로 항목 열기. 단일 클릭은 메뉴/선택을 방해하지 않는다.
+        .onTapGesture(count: 2) { onAction(.inspect) }
         .contextMenu { actionItems }
     }
 
     @ViewBuilder
     private var actionItems: some View {
+        Button("Inspect") { onAction(.inspect) }
+        Button("Logs") { onAction(.logs) }
+        Divider()
         if isRunning {
             Button("Stop") { onAction(.stop) }
             Button("Restart") { onAction(.restart) }
