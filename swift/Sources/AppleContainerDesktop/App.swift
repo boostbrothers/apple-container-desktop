@@ -87,8 +87,22 @@ final class SidebarStore {
 struct ContentView: View {
     @State private var selection: Page? = .containers
     @State private var sidebar = SidebarStore()
+    /// SettingsView의 Appearance 섹션이 쓰는 키·값 계약("light"/"dark"/"system").
+    @AppStorage("apple-container-desktop-theme") private var theme = "system"
+
+    private var colorScheme: ColorScheme? {
+        switch theme {
+        case "light": .light
+        case "dark": .dark
+        default: nil // system
+        }
+    }
 
     var body: some View {
+        splitView.preferredColorScheme(colorScheme)
+    }
+
+    private var splitView: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 sidebarSection("Workspace", pages: Page.workspace)
@@ -107,6 +121,8 @@ struct ContentView: View {
     @ViewBuilder
     private var detailView: some View {
         switch selection {
+        case .projects:
+            ProjectsView()
         case .containers:
             ContainersView()
         case .images:
@@ -115,6 +131,12 @@ struct ContentView: View {
             VolumesView()
         case .networks:
             NetworksView()
+        case .domains:
+            DomainsView()
+        case .registries:
+            RegistriesView()
+        case .settings:
+            SettingsView()
         default:
             EmptyState(
                 icon: selection?.symbol ?? "hammer",

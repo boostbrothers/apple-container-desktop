@@ -122,7 +122,25 @@ Swift 쪽에 이관하지 않는다.
   - [x] `ContainerLogStreamer` 세대 토큰: 같은 id 재구독 시 이전 스트림의 늦은 stop이
         새 프로세스를 죽이던 버그 수정. `LiveProcesses` + 앱 종료 시 `terminateAll()`로
         `container logs -f` 고아 프로세스 방지(Rust `kill_on_drop` 대응물)
-  - [ ] Projects/Environment/Domains/Registries/Settings 4종/Onboarding
+  - [x] Projects 화면(목록 카드 + 서비스별 상태 + Up/Stop/Rebuild + 진행 로그 콘솔 +
+        프로젝트 추가 시트). **상세/서비스 편집은 미구현**
+  - [x] Domains / Registries / Settings(Resources·Terminal·Version·Appearance) 화면
+  - [x] ContainerKit: `ProjectCRUD`(프로젝트·서비스 CRUD, 시크릿 보존),
+        `SystemServices`(DNS·Registry·ResourceSettings·AppSettings·Onboarding)
+  - [ ] Environment 화면(글로벌 env 프로파일·Infisical), 프로젝트 상세/서비스 편집,
+        Onboarding 게이트
+
+### 이관 중 발견한 원본(Tauri) 결함
+
+1. **root 셸 인젝션** — `commands/proxy.rs`의 `dns_create`/`dns_delete`는 사용자가 입력한
+   도메인을 검증 없이 `osascript -e 'do shell script "container system dns create <도메인>"
+   with administrator privileges'` 문자열에 보간한다. `"; rm -rf /` 류가 **root로 실행**될 수
+   있다. Swift 포트는 `DNSService.isValidDomain`(`[A-Za-z0-9.-]+`)로 차단 + 체크 5건
+2. **시크릿 파괴 가능성** — `update_project`가 Infisical 토큰과 서비스 시크릿을 무조건
+   덮어써, 프론트가 마스킹 플레이스홀더(`••••••••`)를 되돌려보내면 암호문이 그 문자열로
+   저장된다. Swift 포트는 `preservingSecrets`로 마스크 값을 기존 암호문으로 복원 + 체크 4건
+
+원본 Tauri 앱에도 남아 있는 문제이므로, 이관 완료 전에 `main`에도 고칠지 결정 필요.
 
   검증 명령: `cd swift && swift build && swift run ContainerKitChecks --live --real-store`
   (`--live`는 실제 CLI 호출·스트림 정리까지 실측, `--real-store`는 사용자 JSON 디코딩)

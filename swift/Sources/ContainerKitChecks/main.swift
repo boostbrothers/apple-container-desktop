@@ -331,6 +331,55 @@ do {
         bindVars, binding: ProjectEnvBinding(profileId: "p", selectAll: false, selectedKeys: ["SKIP_ME"]))
     checkEqual(picked.map(\.key), ["SKIP_ME"], "runner: 명시 선택 필터")
 
+    // ─── CLI 테이블 파싱 (dns list / registry list 공용) ───
+    checkEqual(CLITable.parseTableFirstColumn(""), [], "table: 빈 출력")
+    checkEqual(CLITable.parseTableFirstColumn("DOMAIN\n"), [], "table: 헤더만")
+    checkEqual(CLITable.parseTableFirstColumn("DOMAIN\nddocdoc.local\ntest.local\n"),
+               ["ddocdoc.local", "test.local"], "table: 헤더 스킵 + 행 수집")
+    checkEqual(CLITable.parseTableFirstColumn("HOSTNAME  USERNAME  MODIFIED\ndocker.io  me  1d\n"),
+               ["docker.io"], "table: 첫 컬럼만")
+    checkEqual(CLITable.parseTableFirstColumn("DOMAIN\n\nfoo.local\n"), ["foo.local"], "table: 빈 줄 스킵")
+
+    // ─── DNS 도메인 검증 (root 셸 인젝션 방어 — 원본 Rust에는 없던 가드) ───
+    checkEqual(DNSService.isValidDomain("ddocdoc.local"), true, "dns: 정상 도메인")
+    checkEqual(DNSService.isValidDomain(""), false, "dns: 빈 문자열 거부")
+    checkEqual(DNSService.isValidDomain("a\"; rm -rf /"), false, "dns: 셸 메타문자 거부")
+    checkEqual(DNSService.isValidDomain("a b"), false, "dns: 공백 거부")
+    checkEqual(DNSService.isValidDomain("a$(id)"), false, "dns: 커맨드 치환 거부")
+
+    // ─── 프로젝트 생성 기본값 ───
+    let fresh = ProjectCRUD.newProject(name: "demo", workspacePath: "/ws", dockerfile: "Dockerfile.dev")
+    checkEqual(fresh.name, "demo", "crud: 이름")
+    checkEqual(fresh.workspacePath, "/ws", "crud: 워크스페이스 경로")
+    checkEqual(fresh.projectType, "dockerfile", "crud: 프로젝트 타입")
+    checkEqual(fresh.services.count, 1, "crud: 기본 서비스 1개 생성")
+    checkEqual(fresh.services[0].isDefault, true, "crud: 기본 서비스 플래그")
+    checkEqual(fresh.services[0].dockerfile, "Dockerfile.dev", "crud: dockerfile은 기본 서비스로")
+    checkEqual(fresh.dockerfile, nil, "crud: 프로젝트 레벨 dockerfile은 nil")
+    checkEqual(fresh.id != fresh.services[0].id, true, "crud: 프로젝트 id ≠ 서비스 id")
+    // 저장 왕복 — 기존 Tauri 앱과 같은 스키마여야 한다
+    let freshRoundTrip = try JSONDecoder().decode(
+        Project.self, from: try JSONEncoder().encode(fresh))
+    checkEqual(freshRoundTrip, fresh, "crud: JSON 왕복 보존")
+
+    // ─── 시크릿 보존 (마스킹된 값이 되돌아와도 암호문을 파괴하지 않아야 한다) ───
+    // 서비스 시크릿: 디스크에는 암호문, 들어온 값은 마스크 → 기존 암호문 유지
+    let existingJSON = #"""
+    {"id":"p1","name":"n","workspace_path":"/ws","project_type":"dockerfile","infisical_config":{"project_id":"pid","environment":"dev","token":"enc:v1:TOKEN"},"services":[{"id":"s1","name":"api","is_default":true,"env_vars":[{"key":"SECRET","value":"enc:v1:REAL","source":"manual","secret":true,"profile":"default"},{"key":"PLAIN","value":"v1","source":"manual","secret":false,"profile":"default"}]}]}
+    """#
+    let incomingJSON = #"""
+    {"id":"p1","name":"renamed","workspace_path":"/ws","project_type":"dockerfile","infisical_config":{"project_id":"pid","environment":"dev","token":"••••••••"},"services":[{"id":"s1","name":"api","is_default":true,"env_vars":[{"key":"SECRET","value":"••••••••","source":"manual","secret":true,"profile":"default"},{"key":"PLAIN","value":"v2","source":"manual","secret":false,"profile":"default"}]}]}
+    """#
+    let existingProject = try JSONDecoder().decode(Project.self, from: Data(existingJSON.utf8))
+    let incomingProject = try JSONDecoder().decode(Project.self, from: Data(incomingJSON.utf8))
+    let merged = ProjectCRUD.preservingSecrets(incoming: incomingProject, existing: existingProject)
+    checkEqual(merged.name, "renamed", "crud: 비밀 아닌 변경은 반영")
+    checkEqual(merged.services[0].envVars.first { $0.key == "SECRET" }?.value, "enc:v1:REAL",
+               "crud: 마스킹된 시크릿은 기존 암호문 유지")
+    checkEqual(merged.services[0].envVars.first { $0.key == "PLAIN" }?.value, "v2",
+               "crud: 비밀 아닌 env는 새 값 적용")
+    checkEqual(merged.infisicalConfig?.token, "enc:v1:TOKEN", "crud: 마스킹된 토큰은 기존 값 유지")
+
     // ─── 오케스트레이터 이름 규칙·정책 (순수 함수) ───
     checkEqual(ProjectOrchestrator.singleContainerName(projectId: "abcdef1234567890"),
                "acd-project-abcdef12", "orch: 컨테이너명 = id 앞 8자")
