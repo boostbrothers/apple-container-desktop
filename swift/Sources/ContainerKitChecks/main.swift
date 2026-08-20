@@ -461,6 +461,53 @@ do {
         projectId: "pid", environment: "dev", secretPath: "/", token: "").contains(where: { $0.hasPrefix("--token") }),
         false, "infisical: 빈 토큰은 인자 생략")
 
+    // ─── 터미널 exec (AppleScript 보간 — dns_create와 같은 인젝션 위협군) ───
+    checkEqual(TerminalLauncher.isSafeIdentifier("web-1"), true, "term: 정상 컨테이너명")
+    checkEqual(TerminalLauncher.isSafeIdentifier(""), false, "term: 빈 이름 거부")
+    checkEqual(TerminalLauncher.isSafeIdentifier("a\"; rm -rf /"), false, "term: 셸 메타문자 거부")
+    checkEqual(TerminalLauncher.isSafeIdentifier("a b"), false, "term: 공백 거부")
+    checkEqual(TerminalLauncher.isSafeIdentifier("a$(id)"), false, "term: 커맨드 치환 거부")
+    checkEqual(TerminalLauncher.isSafeIdentifier("한글"), false, "term: 비ASCII 거부")
+    checkEqual(TerminalLauncher.isSafeShellPath("/bin/zsh"), true, "term: 셸 절대경로 허용")
+    checkEqual(TerminalLauncher.isSafeShellPath("/bin/sh; id"), false, "term: 셸 경로 인젝션 거부")
+    checkEqual(TerminalLauncher.isSafeTerminalName("My Term.app"), true, "term: 터미널명 공백 허용")
+    checkEqual(TerminalLauncher.isSafeTerminalName("a\"x"), false, "term: 터미널명 따옴표 거부")
+
+    // 앱별 스크립트 형태 (Rust 포맷 문자열과 동일해야 한다)
+    let iTermScript = try TerminalLauncher.appleScript(
+        terminal: "iTerm", shell: "/bin/sh", containerID: "web-1",
+        containerBin: "/usr/local/bin/container")
+    checkEqual(iTermScript.contains("create window with default profile"), true, "term: iTerm 분기")
+    checkEqual(iTermScript.contains("/usr/local/bin/container exec -it web-1 /bin/sh"), true,
+               "term: iTerm 커맨드")
+    let warpScript = try TerminalLauncher.appleScript(
+        terminal: "Warp", shell: "/bin/sh", containerID: "web-1",
+        containerBin: "/usr/local/bin/container")
+    checkEqual(warpScript.contains("keystroke"), true, "term: Warp는 System Events keystroke")
+    checkEqual(warpScript.contains("key code 36"), true, "term: Warp 엔터")
+    let plainScript = try TerminalLauncher.appleScript(
+        terminal: "Terminal", shell: "/bin/sh", containerID: "web-1",
+        containerBin: "/usr/local/bin/container")
+    checkEqual(plainScript.contains("do script"), true, "term: 기본 분기는 do script")
+
+    // 위험한 입력은 스크립트 생성 자체가 거부돼야 한다
+    do {
+        _ = try TerminalLauncher.appleScript(
+            terminal: "Terminal", shell: "/bin/sh", containerID: "a; id")
+        checkEqual(false, true, "term: 인젝션 입력은 throw여야 함")
+    } catch {
+        checkEqual(true, true, "term: 인젝션 입력 거부")
+    }
+
+    // ─── 위상 정렬: 존재하지 않는 depends_on은 무시 (순환으로 오보하면 안 된다) ───
+    let staleDeps = [
+        Service(id: "s1", name: "api", dependsOn: ["deleted-service"]),
+        Service(id: "s2", name: "db"),
+    ]
+    let sortedStale = try ProjectRunner.sortServicesByDependency(staleDeps)
+    checkEqual(sortedStale.count, 2, "runner: 낡은 depends_on이 있어도 정렬 성공")
+    checkEqual(Set(sortedStale.map(\.name)), Set(["api", "db"]), "runner: 서비스 유실 없음")
+
     // ─── 오케스트레이터 이름 규칙·정책 (순수 함수) ───
     checkEqual(ProjectOrchestrator.singleContainerName(projectId: "abcdef1234567890"),
                "acd-project-abcdef12", "orch: 컨테이너명 = id 앞 8자")

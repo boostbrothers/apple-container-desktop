@@ -214,9 +214,10 @@ struct ProjectConsoleSheet: View {
 /// 프로젝트 상세/서비스 편집은 다음 이터레이션.
 struct ProjectsView: View {
     enum CardAction {
-        case up, stop, rebuild, reveal, copyPath, delete
+        case open, up, stop, rebuild, reveal, copyPath, delete
     }
 
+    @State private var path: [String] = [] // 푸시된 프로젝트 id
     @State private var store = PollingStore(interval: .seconds(3), fetch: loadProjectEntries)
     @State private var console = ProjectConsole()
     @State private var confirmation: DestructiveConfirmation?
@@ -236,6 +237,16 @@ struct ProjectsView: View {
     }
 
     var body: some View {
+        NavigationStack(path: $path) {
+            listContent
+                // 푸시마다 새 뷰 인스턴스가 만들어져 projectId가 섞이지 않는다.
+                .navigationDestination(for: String.self) { id in
+                    ProjectDetailView(projectId: id)
+                }
+        }
+    }
+
+    private var listContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             PageHeader("Projects", subtitle: subtitle) {
                 if console.isRunning {
@@ -344,6 +355,9 @@ struct ProjectsView: View {
                 await store.refresh()
             }
 
+        case .open:
+            path.append(project.id)
+
         case .reveal:
             NSWorkspace.shared.selectFile(
                 project.workspacePath, inFileViewerRootedAtPath: "")
@@ -415,11 +429,15 @@ struct ProjectCard: View {
             .help("Project actions")
             .accessibilityLabel("\(entry.project.name) actions")
         }
+        // macOS 관례: 더블클릭으로 상세 열기 (버튼·메뉴 클릭과 충돌하지 않는다).
+        .onTapGesture(count: 2) { onAction(.open) }
         .contextMenu { menuItems }
     }
 
     @ViewBuilder
     private var menuItems: some View {
+        Button("Open") { onAction(.open) }
+        Divider()
         Button("Reveal in Finder") { onAction(.reveal) }
         Button("Copy path") { onAction(.copyPath) }
         Divider()

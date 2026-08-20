@@ -1,10 +1,30 @@
 import SwiftUI
 import ContainerKit
 
+/// 창을 닫아도 앱이 살아남게 한다 — Tauri 버전과 동일한 트레이 상주 정책
+/// (lib.rs의 `CloseRequested` → hide + prevent_close). 종료는 트레이 Quit으로만.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // --smoke-close-window: 스모크 검증용. 창을 닫아도 앱이 살아남는지(트레이 상주)
+        // 확인하려면 창을 실제로 닫아야 하는데, UI 자동화는 접근성 권한이 필요하다.
+        guard CommandLine.arguments.contains("--smoke-close-window") else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            NSApp.windows.first { $0.canBecomeMain }?.performClose(nil)
+        }
+    }
+}
+
 @main
 struct AppleContainerDesktopApp: App {
+    static let mainWindowID = "main"
+
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.mainWindowID) {
             RootView()
                 .frame(minWidth: 1024, minHeight: 640) // §10.4 최소 크기
                 // 종료 시 `container logs -f` 등 팔로우 자식이 고아로 남지 않게 정리한다.

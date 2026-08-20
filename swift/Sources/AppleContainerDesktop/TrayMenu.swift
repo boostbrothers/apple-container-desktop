@@ -61,6 +61,7 @@ final class TrayStore {
 /// Button / Divider / Menu / 비활성 Text만 사용한다.
 struct TrayMenuContent: View {
     @State private var store = TrayStore.shared
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         // (1) 상태 라인 — .task를 항상 존재하는 첫 항목에 붙여 폴링을 띄운다.
@@ -134,9 +135,15 @@ struct TrayMenuContent: View {
     /// ponytail: 사용자가 창을 닫아버린 뒤에는 order-front 할 창이 없다 —
     /// id 없는 WindowGroup은 여기서 다시 열 수 없다. 필요해지면 App.swift에
     /// `WindowGroup(id:)` + `@Environment(\.openWindow)`로 승격.
+    /// 창을 닫아도 앱은 트레이에 남으므로(닫기 ≠ 종료), 재열기 경로가 필요하다.
+    /// 살아있는 창이 있으면 앞으로 가져오고, 없으면 WindowGroup을 다시 띄운다.
     private func showWindow() {
         NSApp.activate()
-        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        if let existing = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            existing.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: AppleContainerDesktopApp.mainWindowID)
+        }
     }
 
     private func firstLine(_ message: String) -> String {

@@ -131,7 +131,10 @@ Swift 쪽에 이관하지 않는다.
         ·Infisical 설정/sync/test) + `EnvStoreCRUD`
   - [x] Onboarding 게이트(3단계) — `app-settings.json` 부재로 판정, 루트에서 분기.
         `--force-onboarding` 인자로 스모크 검증 가능
-  - [ ] 프로젝트 상세/서비스 편집(마지막 미구현 화면)
+  - [x] 프로젝트 상세/서비스 편집 — `ProjectDetailView`(서비스 목록·프로젝트 설정·
+        네트워크/볼륨) + `ServiceEditSheet`(18개 필드, env 바인딩, 시크릿 보존).
+        Projects 목록에서 더블클릭 또는 메뉴 Open으로 진입
+  - **화면 이관 완료** (compose import/export만 미구현)
 
 ### 이관 중 발견한 원본(Tauri) 결함
 
@@ -153,8 +156,36 @@ Swift 쪽에 이관하지 않는다.
   - [x] `.app` 번들 패키징 — `swift/scripts/make-app.sh` (Info.plist·icns 재사용·
         ad-hoc 서명). **실제 생성·서명·실행 검증 완료** (4.9MB, arm64)
   - [x] DNS 관리자 권한 상승(osascript) — 도메인 검증 가드 포함
-  - [ ] 터미널 exec(AppleScript 앱별 분기), 닫기=숨기기 창 정책
+  - [x] 터미널 exec — `TerminalLauncher`(iTerm/Warp/기본 분기 재현 + 인젝션 방어).
+        Containers 행 메뉴 "Open Terminal"
+  - [x] 창 정책 — 창을 닫아도 앱은 트레이에 상주(`applicationShouldTerminateAfter
+        LastWindowClosed = false`), 트레이 Show Window로 재열기.
+        `--smoke-close-window` 인자로 실측 검증
   - [ ] Sparkle 2 업데이터 + CI appcast(기존 minisign/latest.json 재사용 불가)
+  - SPM 원격 의존성 확보 가능 확인(Yams 프로브 성공) → compose(YAML)·Sparkle 도입 가능
+
+### 이관 중 발견한 원본(Tauri) 결함 (계속)
+
+3. **터미널 exec의 AppleScript 보간** — `open_terminal_exec`도 컨테이너 이름·셸 경로를
+   검증 없이 AppleScript에 보간한다(#1과 같은 위협군, 단 root는 아님).
+   Swift 포트는 허용 문자 집합 검증 + 이스케이프 + 체크 16건
+4. **서비스 저장 시 마스킹 값 저장** — `add_service`/`update_service`가 마스킹된
+   시크릿을 그대로 저장한다(`update_project`와 같은 문제, #2 참고).
+   Swift 포트는 저장 직전 디스크 값으로 복원하고, 짝이 없으면 저장을 거부
+
+### Swift 포트에서 고친 자체 버그
+
+- `ProjectRunner.sortServicesByDependency`: 존재하지 않는 서비스를 가리키는
+  `depends_on`(서비스 삭제·개명 후 발생)을 순환 의존성으로 **오보**했다 → 무시하도록 수정
+
+### 남은 알려진 이슈
+
+- 서비스 **개명이 형제의 `depends_on`에 전파되지 않는다**(이름 참조 스키마의 한계).
+  id 참조로 바꾸는 스키마 변경이 필요
+- 서비스 env 시크릿이 `projects.json`에 평문 저장된다(Rust 원본도 동일 — 회귀 아님).
+  글로벌 env 스토어는 암호화되나 프로젝트 서비스 env는 아님
+- `ServiceEditSheet.restoringServiceSecrets`가 앱 타깃에 있어 체크 하네스로 검증 불가.
+  ContainerKit으로 옮기면 커버 가능(가장 위험한 경로)
   - 배포 제약: ad-hoc 서명은 로컬 실행 전용. 배포엔 Developer ID 서명 +
     hardened runtime + notarization 필요(미검증). universal 바이너리도 미지원(arm64만)
 - **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,

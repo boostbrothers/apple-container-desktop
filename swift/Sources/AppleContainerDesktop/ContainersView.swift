@@ -158,7 +158,7 @@ struct ContainersView: View {
     }
 
     enum RowAction {
-        case inspect, logs, start, stop, restart, copyID, delete
+        case inspect, logs, terminal, start, stop, restart, copyID, delete
     }
 
     private func performAction(_ action: RowAction, on container: Container) {
@@ -168,6 +168,10 @@ struct ContainersView: View {
             path.append(.inspect(id))
         case .logs:
             path.append(.logs(id))
+        case .terminal:
+            // 설정된 터미널 앱에서 `container exec -it <id> <shell>` 을 연다.
+            runCLI({ try TerminalLauncher.openExec(containerID: id) },
+                   onError: { actionError = $0 })
         case .start:
             runCLI({ try Container.start(id) }, onError: { actionError = $0 }) { await store.refresh() }
         case .stop:
@@ -228,6 +232,8 @@ struct ContainerRow: View {
     private var actionItems: some View {
         Button("Inspect") { onAction(.inspect) }
         Button("Logs") { onAction(.logs) }
+        Button("Open Terminal") { onAction(.terminal) }
+            .disabled(!isRunning)
         Divider()
         if isRunning {
             Button("Stop") { onAction(.stop) }

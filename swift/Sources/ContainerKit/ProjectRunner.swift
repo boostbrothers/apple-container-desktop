@@ -14,7 +14,10 @@ public enum ProjectRunner {
 
         for svc in services {
             inDegree[svc.name, default: 0] += 0
-            for dep in svc.dependsOn {
+            // 존재하지 않는 서비스를 가리키는 depends_on은 무시한다. 세지 버리면
+            // in-degree가 0으로 내려오지 못해 "순환 의존성"으로 잘못 보고된다
+            // (서비스를 삭제·개명한 뒤 형제의 depends_on이 낡은 경우가 실제로 그렇다).
+            for dep in svc.dependsOn where byName[dep] != nil {
                 dependents[dep, default: []].append(svc.name)
                 inDegree[svc.name, default: 0] += 1
             }
