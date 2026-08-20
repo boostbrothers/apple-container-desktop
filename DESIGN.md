@@ -79,7 +79,7 @@ For chrome, use system semantic tokens. Reserve the brand hex values above for "
 | Light Gray `#f5f5f7` | `windowBackgroundColor` | `windowBackgroundColor` |
 | Dark Surface 1–5 | `controlBackgroundColor` / `underPageBackgroundColor` | same (dark variant automatic) |
 
-> Hard-code custom hex only inside brand moments. Everyday text and controls expose semantic colors through CSS variables, so appearance (light/dark/auto) and the "Increase Contrast" setting propagate automatically.
+> Hard-code custom hex only inside brand moments. Everyday text and controls read semantic colors — SwiftUI's built-in roles (`.primary`, `.secondary`, `.tertiary`, `.tint`) or `Color(nsColor: .labelColor)` for the AppKit tokens — so appearance (light/dark/auto) and the "Increase Contrast" setting propagate automatically.
 
 ## 3. Typography Rules
 
@@ -322,7 +322,7 @@ Apple Container Desktop follows this layout directly: left sidebar (Containers /
 
 ### 10.1 Traffic Lights (Window Controls)
 - Three circles in the top-left: **close / minimize / zoom**. **Never reposition, hide, or replace with custom images.**
-- Default offset: `x: 8pt, y: 8pt` (current macOS system value). With Tauri, set `titleBarStyle: "overlay"` + `hiddenTitle: true` and leave at least `padding-left: 78px` of clearance so content never overlaps the buttons.
+- Default offset: `x: 8pt, y: 8pt` (current macOS system value). In SwiftUI, apply `.windowStyle(.hiddenTitleBar)` to the `WindowGroup` (see `Sources/AppleContainerDesktop/App.swift`) and leave at least 78pt of leading clearance so content never overlaps the buttons.
 - In an inactive window the three dots dim to gray. On hover the glyphs (×, −, +) appear — the system handles this.
 - **Single-window apps still expose all three buttons.** Zoom is not "maximize" — it toggles optimal size.
 
@@ -354,13 +354,13 @@ Apple Container Desktop follows this layout directly: left sidebar (Containers /
 
 ## 11. Materials & Liquid Glass Layering
 
-Apple Container Desktop uses `tauri-plugin-liquid-glass` for native Liquid Glass on macOS 26+, with `NSVisualEffectView`-based Vibrancy as a fallback on older macOS. This is **not optional** — it is the default (CLAUDE.md rule).
+Apple Container Desktop routes every translucent surface through the `glassPanel` modifier in `Sources/AppleContainerDesktop/DesignSystem.swift`: native Liquid Glass (`.glassEffect()`) when built against the macOS 26 SDK, `.ultraThinMaterial` vibrancy otherwise, and a solid fill when Reduce Transparency is on. This is **not optional** — it is the default (CLAUDE.md rule).
 
 ### 11.1 Material Types and Uses
 
 | Material | Purpose | In Apple Container Desktop |
 |---|---|---|
-| **`sidebar`** | Left navigation panel | App sidebar (`.glass-sidebar`) |
+| **`sidebar`** | Left navigation panel | App sidebar (`NavigationSplitView`'s sidebar column — the material comes for free) |
 | **`menu`** | Menu-bar menus, context menus | Overflow menu on container rows |
 | **`popover`** | Floating controls bigger than tooltips, smaller than sheets | Filter popover, sort picker |
 | **`HUD`** | Media controls, short status overlays | Log control pills (follow / pause) |
@@ -387,31 +387,33 @@ HUD / overlay                 .hudWindow            ← most translucent
 - **Never place text directly on a Glass background** — vibrancy pulls color from behind and unbalances contrast. Use the `labelColor` semantic token, and if contrast is borderline add a solid-fill ink layer underneath the text.
 
 ### 11.3 Light / Dark Mode
-- All materials adapt to system appearance automatically. Never hard-code hex.
-- Switch semantic tokens via `@media (prefers-color-scheme: dark)` or the Tauri appearance API.
-- Manual overrides live only in the app's Settings → Appearance (Light / Dark / System).
+- Materials and semantic colors adapt to the system appearance on their own — no per-scheme override needed. Never hard-code hex.
+- Manual overrides live only in the app's Settings → Appearance (Light / Dark / System), stored in `@AppStorage("apple-container-desktop-theme")` and applied once at the root with `.preferredColorScheme(_:)`.
 
 ### 11.4 Reduce Transparency (Accessibility)
 - When System Settings → Accessibility → Display → "Reduce transparency" is on, **every material must fall back to a solid fill**.
-- Define a solid fallback on every Glass class:
+- `glassPanel` reads the environment and branches — the fallback is centralized, so any new surface inherits it:
 
-```css
-.glass-sidebar {
-  background: color-mix(in oklab, var(--window-bg) 60%, transparent);
-  backdrop-filter: saturate(180%) blur(30px);
-}
+```swift
+struct GlassPanel: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var cornerRadius: CGFloat = 12
 
-@media (prefers-reduced-transparency: reduce) {
-  .glass-sidebar {
-    background: var(--sidebar-solid-bg);
-    backdrop-filter: none;
-  }
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(RoundedRectangle(cornerRadius: cornerRadius)
+                .fill(Color(nsColor: .windowBackgroundColor)))
+        } else {
+            // macOS 26 SDK → .glassEffect(), otherwise → .ultraThinMaterial
+        }
+    }
 }
 ```
 
-### 11.5 Glass Utility Classes (App.css)
-- Use the utilities defined in `App.css` — `.glass-panel`, `.glass-card`, `.glass-sidebar`, `.glass-group`, `.glass-section`. Do not inline `rgba()` + `backdrop-filter` ad hoc.
-- Fixed dialogs and modals get clipped inside a `backdrop-filter` parent, so **always render them with `createPortal(..., document.body)`** (CLAUDE.md rule).
+### 11.5 The `glassPanel` Modifier (`DesignSystem.swift`)
+- Every panel, card, and HUD uses `.glassPanel(cornerRadius:)`. Do not scatter `.background(.ultraThinMaterial)` or hand-rolled opacity ad hoc — the Reduce Transparency fallback and the macOS 26 SDK gate live in one place.
+- Sidebar, toolbar, and menu surfaces need no modifier at all: `NavigationSplitView`, `.toolbar`, `.contextMenu`, and `MenuBarExtra` already render on system materials.
+- Modals need no portal workaround. `.sheet`, `.alert`, `.confirmationDialog`, and `.popover` are presented by the system outside the presenting view's hierarchy, so they are never clipped by a translucent parent (the web build's `createPortal` rule is gone).
 
 ## 12. Sidebar & Source List
 
@@ -608,12 +610,14 @@ HIG combines controls along two axes: **size** (Mini / Small / Regular / Large) 
 ## 17. Pointer & Keyboard
 
 ### 17.1 Pointer States
-- **Arrow** (`default`): general content.
-- **I-beam** (`text`): editable text.
-- **Pointing Hand** (`pointer`): links and clickable icons.
-- **Resize** (`col-resize`, `row-resize`, `nwse-resize`): dividers and window corners.
-- **Open/Closed Hand** (`grab` / `grabbing`): draggable objects.
-- **Not Allowed** (`not-allowed`): drop not permitted.
+- **Arrow** (`NSCursor.arrow`): general content.
+- **I-beam** (`.iBeam`): editable text.
+- **Pointing Hand** (`.pointingHand`): links and clickable icons.
+- **Resize** (`.resizeLeftRight`, `.resizeUpDown`): dividers and window corners.
+- **Open/Closed Hand** (`.openHand` / `.closedHand`): draggable objects.
+- **Not Allowed** (`.operationNotAllowed`): drop not permitted.
+
+Standard controls set these themselves. Reach for `.onContinuousHover` + `NSCursor.push()`/`pop()` only on custom hit areas.
 
 ### 17.2 Hover Feedback
 - Buttons darken by 6% on light / lighten by 6% on dark on hover.
@@ -644,8 +648,8 @@ HIG combines controls along two axes: **size** (Mini / Small / Regular / Large) 
 
 ### 17.4 Full Keyboard Access (Tab navigation)
 - When `⌃F7` (or System Settings → Keyboard → "All controls") is on, Tab must iterate every control.
-- **Focus order matches visual order.** Preserve reading order in the DOM.
-- The focus ring is system-default (2pt `controlAccentColor` + 3pt halo). Custom components must reproduce the same style on `:focus-visible` manually.
+- **Focus order matches visual order.** Declare views in reading order so the focus chain follows it; reorder with `.focusSection()` only when the layout demands it.
+- The focus ring is system-default (2pt `controlAccentColor` + 3pt halo) and comes free with standard controls. A custom hit area must opt in with `.focusable()` and let the system draw the ring — never suppress it.
 
 ### 17.5 Escape / Return
 - `Escape`: close modals, sheets, popovers; clear search.
@@ -660,12 +664,12 @@ HIG combines controls along two axes: **size** (Mini / Small / Regular / Large) 
 - **Label + control gap**: 8pt horizontal, 6pt vertical.
 
 ### 18.2 Reading Order
-- Left-to-right, top-to-bottom. DOM order must match so the VoiceOver rotor follows the same path.
+- Left-to-right, top-to-bottom. The view hierarchy must be declared in the same order so the VoiceOver rotor follows the same path.
 - Mirror the layout for RTL languages.
 
 ### 18.3 Safe Area
-- With Tauri, treat the title-bar overlay (~28pt) as the top safe-area inset.
-- Add 22pt at the bottom if a status bar is present.
+- With `.windowStyle(.hiddenTitleBar)`, content runs under the title-bar strip: keep the top ~28pt free of interactive controls, and the leading 78pt clear of the traffic lights (§10.1).
+- Attach a bottom status bar with `.safeAreaInset(edge: .bottom)` — it reserves the space instead of overlapping the scroll content (see the daemon status pill in `App.swift`).
 
 ### 18.4 Dynamic Type (macOS)
 macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale.
@@ -685,7 +689,7 @@ macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale
 | Caption 2 | SF Pro Text | 10pt | 300 | 13pt |
 
 - Apply negative letter-spacing at every size (§3 principle).
-- When the user changes System Settings → Text Size, text scales proportionally — use `NSFont.preferredFont(forTextStyle:)` or the CSS `font: -apple-system-body` variants.
+- This scale is fixed in code as the `Font.hig*` constants in `DesignSystem.swift` (`.higBody`, `.higTitle1`, `.higSectionHeader`, …). Use those instead of writing `Font.system(size:)` inline.
 
 ## 19. Accessibility
 
@@ -697,17 +701,16 @@ macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale
 | **Reduce Motion** | Slide/parallax → cross-fade; animations ≤ 100ms or disabled |
 | **Increase Contrast** | 2pt borders, 7:1 text contrast, tint saturation +10% |
 | **Differentiate Without Color** | Convey state with icons/text, not color alone (running isn't just a green dot — it also shows `play.fill`) |
-| **VoiceOver** | Every image/icon button has an `aria-label`, a role, and state (`aria-expanded`, etc.) |
+| **VoiceOver** | Every image/icon button carries `.accessibilityLabel(_:)`, plus a value or state where it has one |
 | **Full Keyboard Access** | Every control is Tab-reachable with a visible focus ring |
 
-```css
-@media (prefers-reduced-motion: reduce) {
-  *,*::before,*::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+Each of these is an environment read, so a view can branch on it the way `GlassPanel` does (§11.4):
 
-@media (prefers-contrast: more) {
-  :root { --label-color: #000; --separator: rgba(0,0,0,0.6); }
-}
+```swift
+@Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+@Environment(\.accessibilityReduceMotion) private var reduceMotion
+@Environment(\.colorSchemeContrast) private var contrast   // .increased when "Increase Contrast" is on
+@Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 ```
 
 ### 19.2 Contrast
@@ -721,15 +724,15 @@ macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale
 - Icon-only toolbar buttons: visual 17pt symbol inside a 28pt+ hit area.
 
 ### 19.4 Focus Indicator
-- **Never suppress keyboard focus.** Do not write `outline: none`.
-- `:focus-visible` uses `2pt solid controlAccentColor` + a 3pt halo (`box-shadow: 0 0 0 3pt rgba(0,113,227,0.25)`).
+- **Never suppress keyboard focus.** The system ring is 2pt `controlAccentColor` + a 3pt halo; standard controls draw it for free.
+- A custom hit area (a tappable row, a bare `Image` used as a button) must become a real `Button` or opt in with `.focusable()` so it gets the same ring. Don't paint a substitute.
 - The ring must remain distinguishable from sidebar/list selection.
 
 ### 19.5 VoiceOver
-- Icon-only buttons: `aria-label` is required.
-- Dynamic state changes (e.g., "Started successfully"): `role="status"` with `aria-live="polite"`.
-- Modals and sheets: `role="dialog"` + `aria-modal="true"` + focus trap.
-- List items: `role="option"` + `aria-selected`.
+- Icon-only buttons: `.accessibilityLabel(_:)` is required — the `.help(_:)` tooltip does not replace it.
+- Dynamic state changes (e.g., "Started successfully"): post an accessibility announcement, or surface the result in an `.alert` the user cannot miss.
+- Modals and sheets: `.sheet` / `.alert` / `.confirmationDialog` already announce themselves as dialogs and trap focus. Don't rebuild one from a `ZStack` overlay — that loses both.
+- List rows: a `List(selection:)` row is already an accessible, selectable element. Add `.accessibilityLabel`/`.accessibilityValue` only when the visible text alone is ambiguous.
 
 ## 20. System Integration
 
@@ -740,11 +743,12 @@ macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale
 
 ### 20.2 Dock Icon
 - Badge (number): count of running containers. Display is user-controlled.
-- Bounce: once, only on fatal errors or when an update is available.
+- Bounce: once, only on fatal errors.
 - Context menu (right-click the dock icon): "Start All / Stop All / New Container / Quit".
 
 ### 20.3 Notifications
-- User Notifications framework (via Tauri plugin). Container start/fail/exit events, update availability.
+- **Not implemented.** Today, results surface in-window (`.alert`) and in the menu bar extra; nothing is posted to Notification Center.
+- If added, use the `UserNotifications` framework for container start/fail/exit events.
 - **Silent by default.** Enable sound only if the user opts in.
 - Reserve urgency for the rare informational-vs-urgent split. Do not spam.
 
@@ -756,9 +760,9 @@ macOS body text is **smaller** than iOS (iOS 17pt vs macOS 13pt). Use this scale
 - Consider iCloud sync for project settings and env-var profiles (exclude secrets).
 - Command copy must work with Universal Clipboard across Apple devices (standard pasteboard).
 
-### 20.6 Automatic Updates
-- `tauri-plugin-updater` (stable + beta channels).
-- "Check for Updates…" lives under the App menu. When an update appears, show a dialog with release notes.
+### 20.6 Updates
+- **There is no auto-updater.** Each release ships a DMG (`scripts/make-dmg.sh`) from the GitHub release; the bundle is ad-hoc signed, so `install.sh` strips the quarantine attribute. Updating is a manual reinstall.
+- Consequently, no UI may promise an update check. If an in-app updater is ever added, "Check for Updates…" belongs under the App menu with release notes in a dialog — the §14.1 menu sketch keeps that slot reserved.
 
 ## 21. Animation & Motion
 
@@ -790,8 +794,8 @@ This section turns the rules above into concrete decisions about the app's real 
 ## 22. Screen-by-Screen Mapping
 
 ### 22.1 Global Chrome
-- **Title bar**: unified with toolbar, Liquid Glass (`.glass-panel`).
-- **Sidebar**: `glass-sidebar`, with sections `Workspace / Objects / System`.
+- **Title bar**: unified with toolbar via `.windowStyle(.hiddenTitleBar)`.
+- **Sidebar**: `NavigationSplitView`'s sidebar column (180 / 220 / 320pt), with sections `Workspace / Objects / System`.
   - Workspace: Projects, Environment
   - Objects: Containers, Images, Volumes, Networks
   - System: Settings, Domains, Registries
@@ -862,7 +866,7 @@ For every new screen or component, walk this list in order:
 
 ## 25. Sample Prompts (in this project's context)
 
-- "Build the sidebar: 220pt wide, Liquid Glass (`.glass-sidebar`), section headers 11pt uppercase semibold `secondaryLabelColor`, items 28pt tall / 13pt regular, selected state `controlAccentColor` background with white text and 7pt radius, SF Symbol icons at 16pt. Provide a solid fallback for `prefers-reduced-transparency: reduce`."
+- "Build the sidebar as a `NavigationSplitView` column at `min: 180, ideal: 220, max: 320` — the sidebar material comes with it, so no `glassPanel`. Section headers 11pt uppercase semibold (`.higSectionHeader`) in `.secondary`, items 28pt tall / 13pt regular (`.higBody`), `Label` + SF Symbol at 16pt, count via `.badge(_:)`. Selection is `List(selection:)` — don't hand-roll the accent highlight."
 
 - "Build the unified toolbar: 52pt tall, Liquid Glass material. Left: sidebar toggle (SF Symbol `sidebar.leading`). Center: current section title in SF Pro Display 15pt semibold. Right: [+ Create] [28pt search field, 7pt corner] [Inspector toggle]. Icon buttons use a 28pt hit area with a 17pt symbol. Tooltips everywhere."
 
@@ -882,5 +886,5 @@ For every new screen or component, walk this list in order:
 6. Don't encroach on the traffic-light zone (the top-left 78pt strip).
 7. Every feature must be reachable via the menu bar (§14.1) + its keyboard shortcut (§17.3) + toolbar/context — **at least two of those three**.
 8. QA at least once with Reduce Motion + Increase Contrast + Differentiate Without Color all enabled.
-9. Modals / sheets / popovers render through `createPortal(..., document.body)` — never get clipped by a `backdrop-filter` parent.
+9. Modals / sheets / popovers use `.sheet` / `.alert` / `.confirmationDialog` / `.popover` — the system presents them outside the view hierarchy, so nothing clips them and dialog semantics come free. Never rebuild one as a `ZStack` overlay.
 10. Destructive actions always confirm and tint red. **Never the primary toolbar slot.**

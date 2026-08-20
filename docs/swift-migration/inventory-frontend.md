@@ -1,3 +1,7 @@
+> **역사 기록** — 이 문서는 Tauri(Rust+React) 구현을 Swift로 이관하기 위해
+> 작성한 전수 인벤토리다. 참조하는 `src-tauri/`·`src/` 경로는 컷오버(`20a39fc`)에서
+> 제거됐으므로 원본은 git 히스토리에서만 볼 수 있다. 이관 결과는 `MIGRATION.md` 참고.
+
 # 프론트엔드(src/) 인벤토리 — Swift(SwiftUI) 이관용
 
 기준: `src/components/layout/Sidebar.tsx`의 `Page` 타입, `MainLayout.tsx` 라우팅, `src/lib/tauri.ts`(Tauri IPC 래퍼 단일 진입점), `src/hooks/*`(React Query), `src/types/index.ts`.

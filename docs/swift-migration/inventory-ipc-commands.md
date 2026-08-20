@@ -1,3 +1,7 @@
+> **역사 기록** — 이 문서는 Tauri(Rust+React) 구현을 Swift로 이관하기 위해
+> 작성한 전수 인벤토리다. 참조하는 `src-tauri/`·`src/` 경로는 컷오버(`20a39fc`)에서
+> 제거됐으므로 원본은 git 히스토리에서만 볼 수 있다. 이관 결과는 `MIGRATION.md` 참고.
+
 # Tauri 커맨드 인벤토리 — `src-tauri/src/commands/` (16개 모듈, `#[tauri::command]` 총 89개)
 
 기준: Apple Container CLI 1.0.0. 모든 커맨드의 반환 타입은 `Result<T, String>` 형태이며, 표에는 `T`만 표기한다. `app: AppHandle` 파라미터는 Tauri 런타임 주입값이므로 입력 파라미터에서 제외했다(이벤트 emit 컬럼이 그 사실을 대신 나타냄). `mod.rs`는 모듈 선언만 있는 파일로 커맨드가 없다.

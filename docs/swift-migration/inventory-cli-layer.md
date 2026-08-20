@@ -1,3 +1,7 @@
+> **역사 기록** — 이 문서는 Tauri(Rust+React) 구현을 Swift로 이관하기 위해
+> 작성한 전수 인벤토리다. 참조하는 `src-tauri/`·`src/` 경로는 컷오버(`20a39fc`)에서
+> 제거됐으므로 원본은 git 히스토리에서만 볼 수 있다. 이관 결과는 `MIGRATION.md` 참고.
+
 # CLI 레이어 인벤토리 (src-tauri/src/cli/)
 
 모듈 구성: `mod.rs`(src-tauri/src/cli/mod.rs:1-3)는 `executor`, `types`, `properties` 3개 모듈만 선언. 총 1,285줄.

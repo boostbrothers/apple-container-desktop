@@ -190,8 +190,17 @@ Swift 쪽에 이관하지 않는다.
   ContainerKit으로 옮기면 커버 가능(가장 위험한 경로)
   - 배포 제약: ad-hoc 서명은 로컬 실행 전용. 배포엔 Developer ID 서명 +
     hardened runtime + notarization 필요(미검증). universal 바이너리도 미지원(arm64만)
-- **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,
-  CI 교체, CLAUDE.md/README 갱신.
+- **Phase 5 — 컷오버** ✅ **완료 (2026-08-20)**
+  - Tauri 제거: `src/`(94파일)·`src-tauri/`(50파일 + 12GB 캐시)·npm/vite 자산·
+    `release.yml` 삭제 — 31,632줄 감소
+  - `swift/{Package.swift,Makefile,VERSION,Sources,Resources,scripts}` → 저장소 루트
+    (git mv로 히스토리 보존). `swift/` 디렉토리 소멸
+  - CI: `release-swift.yml`이 태그 `v*`를 인수. `install.sh`는 자산명·DMG 내부
+    번들명이 유지되어 **수정 불필요**
+  - 문서: CLAUDE.md(컴포넌트 규칙 전면 재작성)·README 2종(Gatekeeper 안내 신설)·
+    DESIGN.md(웹/Tauri 구현 문장만 SwiftUI로 치환) 갱신
+  - 검증: 루트 빌드 경고 0, `make check` 273개·`--live --real-store` 283개 통과,
+    `make dmg`(2.4M)·`make open`·`make smoke` 정상
 
   **정정 (2026-08-20)**: 이전 판에 "Developer ID 서명·notarization이 선행 조건"이라고
   적었는데 **틀렸다**. 실제 v0.3.0 릴리스 산출물을 내려받아 검증한 결과:

@@ -1,3 +1,7 @@
+> **역사 기록** — 이 문서는 Tauri(Rust+React) 구현을 Swift로 이관하기 위해
+> 작성한 전수 인벤토리다. 참조하는 `src-tauri/`·`src/` 경로는 컷오버(`20a39fc`)에서
+> 제거됐으므로 원본은 git 히스토리에서만 볼 수 있다. 이관 결과는 `MIGRATION.md` 참고.
+
 # 앱 셸 · 설정 · 암호화 · 트레이 · 업데이터 인벤토리 (Tauri → SwiftUI 이관)
 
 기준: Apple Container CLI 1.0.0, 앱 버전 0.3.0 (`src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`)

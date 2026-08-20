@@ -3,7 +3,8 @@ import CryptoKit
 import Foundation
 
 // CLT-only 환경에는 XCTest가 없어 `swift run ContainerKitChecks`로 검증한다.
-// 픽스처는 src-tauri/src/cli/types.rs 테스트의 실제 1.0.0 출력을 그대로 가져왔다
+// 픽스처는 이관 전 Rust 구현(src-tauri/src/cli/types.rs, 컷오버로 제거 — git 히스토리 참고)
+// 테스트의 실제 1.0.0 출력을 그대로 가져왔다
 // (pre-1.0 LIST_LEGACY 픽스처는 1.0.0 최소 버전 정책에 따라 미포팅).
 
 var failures = 0
