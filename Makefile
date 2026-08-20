@@ -1,6 +1,5 @@
 # Apple Container Desktop (Swift) — 실행·검증 커맨드
 #
-# 저장소 루트에서도 쓸 수 있다:  make -C swift open
 # 새 도구 설치는 필요 없다 (make는 Command Line Tools에 포함).
 
 APP  := .build/AppleContainerDesktop.app

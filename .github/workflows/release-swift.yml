@@ -1,12 +1,13 @@
-# 컷오버 주의: release.yml이 아직 태그 `v*` 트리거를 소유하고 있어, 여기에 태그 트리거를 더하면 같은 릴리스에 두 빌드가 경쟁한다. Tauri 제거 시 release.yml을 삭제하고 그 `on: push: tags: ["v*"]` 를 이 파일로 옮겨올 것.
-name: Release (Swift)
+name: Release
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
         description: "릴리스 태그 (예: v0.4.0). 앞의 v를 뗀 값이 DMG 버전·Info.plist 버전이 된다"
-        required: true
+        required: false
         type: string
 
 jobs:
@@ -23,7 +24,7 @@ jobs:
       - name: 버전 해석
         id: v
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: 자산명이 aarch64 고정이므로 arm64 러너인지 확인
@@ -41,15 +42,12 @@ jobs:
           fi
 
       - name: 릴리스 빌드
-        working-directory: swift
         run: swift build -c release
 
       - name: 로직 체크
-        working-directory: swift
         run: swift run ContainerKitChecks
 
       - name: DMG 생성
-        working-directory: swift
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: ./scripts/make-dmg.sh "$VERSION"
@@ -58,15 +56,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dmg-${{ steps.v.outputs.version }}
-          path: swift/.build/*.dmg
+          path: .build/*.dmg
           if-no-files-found: error
 
       - name: 릴리스에 업로드 (없으면 draft 생성 — 공개는 사람이 한다)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --draft --target "$GITHUB_SHA" \
                  --title "Apple Container Desktop $TAG" --notes "Swift build."
-          gh release upload "$TAG" swift/.build/Apple.Container.Desktop_*_aarch64.dmg --clobber
+          gh release upload "$TAG" .build/Apple.Container.Desktop_*_aarch64.dmg --clobber

@@ -2,10 +2,9 @@
 # SwiftPM 실행 파일을 .app 번들로 조립한다.
 # full Xcode 없이(Command Line Tools만) 동작해야 하므로 xcodebuild를 쓰지 않는다.
 #
-# usage: make-app.sh [version]   (version 생략 시 swift/VERSION에서 읽음)
+# usage: make-app.sh [version]   (version 생략 시 VERSION 파일에서 읽음)
 #
-# swift/ 밖(특히 src-tauri/)에 의존하지 않는다 — Tauri가 제거돼도 그대로 동작하고,
-# swift/가 저장소 루트로 승격될 때도 경로 수정이 필요 없다.
+# 저장소 루트의 VERSION 과 Resources/AppIcon.icns 만 참조한다.
 set -euo pipefail
 
 SWIFT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

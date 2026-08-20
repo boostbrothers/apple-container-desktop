@@ -1,7 +1,7 @@
 #!/bin/bash
 # .app 번들을 배포용 DMG로 포장한다.
 #
-# usage: make-dmg.sh [version]   (생략 시 swift/VERSION)
+# usage: make-dmg.sh [version]   (생략 시 VERSION 파일)
 #
 # 이름·구조를 Tauri 산출물과 똑같이 맞춘다 — install.sh를 고치지 않아도 되게:
 #   - 파일명   Apple.Container.Desktop_<version>_aarch64.dmg  (install.sh:112 의 "aarch64.dmg" 패턴)
