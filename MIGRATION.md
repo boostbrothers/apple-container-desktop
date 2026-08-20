@@ -127,8 +127,11 @@ Swift 쪽에 이관하지 않는다.
   - [x] Domains / Registries / Settings(Resources·Terminal·Version·Appearance) 화면
   - [x] ContainerKit: `ProjectCRUD`(프로젝트·서비스 CRUD, 시크릿 보존),
         `SystemServices`(DNS·Registry·ResourceSettings·AppSettings·Onboarding)
-  - [ ] Environment 화면(글로벌 env 프로파일·Infisical), 프로젝트 상세/서비스 편집,
-        Onboarding 게이트
+  - [x] Environment 화면(프로파일 CRUD·변수 테이블·시크릿 복호화·dotenv import/export
+        ·Infisical 설정/sync/test) + `EnvStoreCRUD`
+  - [x] Onboarding 게이트(3단계) — `app-settings.json` 부재로 판정, 루트에서 분기.
+        `--force-onboarding` 인자로 스모크 검증 가능
+  - [ ] 프로젝트 상세/서비스 편집(마지막 미구현 화면)
 
 ### 이관 중 발견한 원본(Tauri) 결함
 
@@ -144,9 +147,16 @@ Swift 쪽에 이관하지 않는다.
 
   검증 명령: `cd swift && swift build && swift run ContainerKitChecks --live --real-store`
   (`--live`는 실제 CLI 호출·스트림 정리까지 실측, `--real-store`는 사용자 JSON 디코딩)
-- **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),
-  온보딩, 터미널 exec(AppleScript 분기), DNS 관리자 권한 상승, `.app` 번들 패키징,
-  Sparkle 2 업데이터 + CI(appcast — 기존 minisign/latest.json 재사용 불가).
+- **Phase 4 — 인프라** (진행 중):
+  - [x] `MenuBarExtra` 트레이 — 상태 라인, 컨테이너 15개 서브메뉴(start/stop/restart/
+        remove), 시스템 제어, Quit. 5초 갱신. tray.rs가 삼켰던 에러를 메뉴에 노출
+  - [x] `.app` 번들 패키징 — `swift/scripts/make-app.sh` (Info.plist·icns 재사용·
+        ad-hoc 서명). **실제 생성·서명·실행 검증 완료** (4.9MB, arm64)
+  - [x] DNS 관리자 권한 상승(osascript) — 도메인 검증 가드 포함
+  - [ ] 터미널 exec(AppleScript 앱별 분기), 닫기=숨기기 창 정책
+  - [ ] Sparkle 2 업데이터 + CI appcast(기존 minisign/latest.json 재사용 불가)
+  - 배포 제약: ad-hoc 서명은 로컬 실행 전용. 배포엔 Developer ID 서명 +
+    hardened runtime + notarization 필요(미검증). universal 바이너리도 미지원(arm64만)
 - **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,
   CI 교체, CLAUDE.md/README 갱신.
 

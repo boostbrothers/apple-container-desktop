@@ -309,7 +309,12 @@ public enum OnboardingService {
 
     /// 마커 파일만 만든다. 원본처럼 리터럴 `{}`를 써서 이후 [AppSettingsStore.load]가
     /// 기본값을 채우게 한다 (설정 값을 여기서 확정하지 않는다).
+    ///
+    /// 파일이 이미 있으면 아무것도 쓰지 않는다 — Rust 원본은 무조건 덮어써서, 온보딩이
+    /// 다시 호출되는 경로가 생기면 사용자의 terminal/shell 설정이 `{}`로 날아갔다.
+    /// 정상 흐름(파일 부재 시에만 온보딩)에서는 동작이 같다.
     public static func complete() throws {
+        guard !FileManager.default.fileExists(atPath: AppSettingsStore.storeURL.path) else { return }
         try FileManager.default.createDirectory(
             at: EnvStore.appSupportDirectory(), withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: AppSettingsStore.storeURL, options: .atomic)

@@ -5,7 +5,7 @@ import ContainerKit
 struct AppleContainerDesktopApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 .frame(minWidth: 1024, minHeight: 640) // §10.4 최소 크기
                 // 종료 시 `container logs -f` 등 팔로우 자식이 고아로 남지 않게 정리한다.
                 .onReceive(NotificationCenter.default.publisher(
@@ -15,6 +15,38 @@ struct AppleContainerDesktopApp: App {
         }
         .windowStyle(.hiddenTitleBar) // §10.2 unified titlebar
         .defaultSize(width: 1200, height: 760)
+
+        // §20.1 메뉴바 상주 — 창을 닫아도 주요 액션에 접근 가능.
+        MenuBarExtra("Apple Container Desktop", systemImage: "shippingbox") {
+            TrayMenuContent()
+        }
+    }
+}
+
+/// 온보딩 게이트 — app-settings.json 부재가 곧 "온보딩 필요"다(Tauri와 동일 규약).
+/// 파일 IO는 블로킹이므로 메인 액터 밖에서 판정한다.
+struct RootView: View {
+    @State private var needsOnboarding: Bool?
+
+    var body: some View {
+        switch needsOnboarding {
+        case nil:
+            // 판정 전 한 프레임 — 온보딩과 본 화면이 번갈아 깜빡이지 않게 빈 화면을 둔다.
+            Color.clear
+                .task {
+                    // --force-onboarding: 스모크 검증용. 온보딩은 설정 파일이 없을 때만
+                    // 뜨므로, 파일이 있는 머신에서 이 화면을 확인할 방법이 필요하다.
+                    if CommandLine.arguments.contains("--force-onboarding") {
+                        needsOnboarding = true
+                        return
+                    }
+                    needsOnboarding = await Task.detached { OnboardingService.isNeeded() }.value
+                }
+        case true:
+            OnboardingView { needsOnboarding = false }
+        case false:
+            ContentView()
+        }
     }
 }
 
@@ -123,6 +155,8 @@ struct ContentView: View {
         switch selection {
         case .projects:
             ProjectsView()
+        case .environment:
+            EnvironmentView()
         case .containers:
             ContainersView()
         case .images:

@@ -380,6 +380,87 @@ do {
                "crud: 비밀 아닌 env는 새 값 적용")
     checkEqual(merged.infisicalConfig?.token, "enc:v1:TOKEN", "crud: 마스킹된 토큰은 기존 값 유지")
 
+    // ─── dotenv 파싱 (env_store.rs parse_dotenv 포팅) ───
+    let dotenv = EnvStoreCRUD.parseDotenv("""
+    # comment
+
+    A=1
+    B = "quoted"
+    C='single'
+    NOEQ
+    =novalue
+    D="
+    """)
+    checkEqual(dotenv.map(\.key), ["A", "B", "C", "D"], "dotenv: 주석·빈 줄·key 없는 줄 제외")
+    checkEqual(dotenv.first { $0.key == "B" }?.value, "quoted", "dotenv: 쌍따옴표 제거")
+    checkEqual(dotenv.first { $0.key == "C" }?.value, "single", "dotenv: 홑따옴표 제거")
+    // Rust는 값이 따옴표 한 글자일 때 [1..0] 슬라이스로 패닉한다 — 여기서는 원문 유지
+    checkEqual(dotenv.first { $0.key == "D" }?.value, "\"", "dotenv: 따옴표 한 글자는 원문 유지(Rust는 패닉)")
+    // Swift의 split(separator:"\n")은 CRLF를 한 Character로 봐 쪼개지 못한다 → isNewline 사용
+    checkEqual(EnvStoreCRUD.parseDotenv("A=1\r\nB=2\r\n").map(\.key), ["A", "B"], "dotenv: CRLF 처리")
+
+    // ─── 변수 추가 병합 규칙 (add_global_env_var) ───
+    let base = [
+        GlobalEnvVar(key: "K", value: "old", source: "dotenv", secret: false),
+    ]
+    let addedManual = EnvStoreCRUD.appending(
+        GlobalEnvVar(key: "K", value: "new", source: "manual", secret: false), to: base)
+    checkEqual(addedManual.count, 2, "envcrud: 다른 source는 추가")
+    checkEqual(addedManual[1].enabled, false, "envcrud: 활성 항목과 key 충돌 시 신규는 비활성")
+    let replacedManual = EnvStoreCRUD.appending(
+        GlobalEnvVar(key: "M", value: "v2", source: "manual", secret: false),
+        to: [GlobalEnvVar(key: "M", value: "v1", source: "manual", secret: false)])
+    checkEqual(replacedManual.count, 1, "envcrud: 같은 manual key는 교체")
+    checkEqual(replacedManual[0].value, "v2", "envcrud: 교체된 값")
+
+    // ─── enabled 토글 (toggle_global_env_var) ───
+    let toggleBase = [
+        GlobalEnvVar(key: "T", value: "1", source: "manual", secret: false),
+        GlobalEnvVar(key: "T", value: "2", source: "dotenv", secret: false),
+    ]
+    let toggled = EnvStoreCRUD.toggled(toggleBase, key: "T", source: "dotenv", enabled: true)
+    checkEqual(toggled.map(\.enabled), [false, true], "envcrud: 켜면 같은 key의 다른 source는 꺼진다")
+    let toggledOff = EnvStoreCRUD.toggled(toggleBase, key: "T", source: "manual", enabled: false)
+    checkEqual(toggledOff.map(\.enabled), [false, true], "envcrud: 끄면 대상만 꺼진다")
+
+    // ─── dotenv 텍스트 생성 ───
+    checkEqual(EnvStoreCRUD.dotenvText([
+        GlobalEnvVar(key: "A", value: "1", source: "manual", secret: false),
+        GlobalEnvVar(key: "B", value: "2", source: "manual", secret: false),
+    ]), "A=1\nB=2\n", "envcrud: dotenv 텍스트 생성")
+
+    // ─── Infisical 토큰 보존 (마스킹 값이 되돌아와도 암호문 파괴 금지) ───
+    let cryptoKey = SymmetricKey(data: Data(0..<32))
+    let existingCfg = InfisicalConfig(
+        projectId: "p", environment: "dev",
+        token: try EnvCrypto.encrypt("real-token", key: cryptoKey))
+    let incomingMasked = InfisicalConfig(
+        projectId: "p", environment: "dev", token: secretMask)
+    let preserved = try EnvStoreCRUD.preservingToken(
+        incoming: incomingMasked, existing: existingCfg, key: cryptoKey)
+    checkEqual(preserved.token, existingCfg.token, "infisical: 마스킹된 토큰은 기존 암호문 유지")
+    checkEqual(try EnvCrypto.decrypt(preserved.token ?? "", key: cryptoKey), "real-token",
+               "infisical: 보존된 토큰이 복호화됨")
+    // 새 토큰은 암호화되어 저장되고, 이미 암호화된 값은 이중 암호화되지 않는다
+    let newToken = try EnvStoreCRUD.preservingToken(
+        incoming: InfisicalConfig(projectId: "p", environment: "dev", token: "fresh"),
+        existing: existingCfg, key: cryptoKey)
+    checkEqual(EnvCrypto.isEncrypted(newToken.token ?? ""), true, "infisical: 새 토큰 암호화")
+    checkEqual(try EnvCrypto.decrypt(newToken.token ?? "", key: cryptoKey), "fresh",
+               "infisical: 새 토큰 복호화")
+    let alreadyEncrypted = try EnvStoreCRUD.preservingToken(
+        incoming: InfisicalConfig(projectId: "p", environment: "dev", token: existingCfg.token),
+        existing: existingCfg, key: cryptoKey)
+    checkEqual(alreadyEncrypted.token, existingCfg.token, "infisical: 이중 암호화 방지")
+
+    // ─── Infisical export 인자 ───
+    checkEqual(EnvStoreCRUD.infisicalExportArgs(
+        projectId: "pid", environment: "dev", secretPath: "/", token: "tok").contains("--token=tok"),
+        true, "infisical: 토큰 인자 포함")
+    checkEqual(EnvStoreCRUD.infisicalExportArgs(
+        projectId: "pid", environment: "dev", secretPath: "/", token: "").contains(where: { $0.hasPrefix("--token") }),
+        false, "infisical: 빈 토큰은 인자 생략")
+
     // ─── 오케스트레이터 이름 규칙·정책 (순수 함수) ───
     checkEqual(ProjectOrchestrator.singleContainerName(projectId: "abcdef1234567890"),
                "acd-project-abcdef12", "orch: 컨테이너명 = id 앞 8자")
