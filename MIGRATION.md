@@ -190,11 +190,38 @@ Swift 쪽에 이관하지 않는다.
   ContainerKit으로 옮기면 커버 가능(가장 위험한 경로)
   - 배포 제약: ad-hoc 서명은 로컬 실행 전용. 배포엔 Developer ID 서명 +
     hardened runtime + notarization 필요(미검증). universal 바이너리도 미지원(arm64만)
-- **Phase 5 — 컷오버** (사용자 결정 필요): Tauri(src/, src-tauri/) 제거,
-  swift/를 루트로 승격, CI 교체, CLAUDE.md/README 갱신.
-  **선행 조건**: 배포 서명(Developer ID)·notarization이 해결되기 전에 Tauri를 지우면
-  배포 가능한 앱이 없어진다. Sparkle 도입도 이 결정에 묶여 있다(서명 없는 앱에
-  업데이터를 붙여도 배포가 안 됨).
+- **Phase 5 — 컷오버**: Tauri(src/, src-tauri/) 제거, swift/를 루트로 승격,
+  CI 교체, CLAUDE.md/README 갱신.
+
+  **정정 (2026-08-20)**: 이전 판에 "Developer ID 서명·notarization이 선행 조건"이라고
+  적었는데 **틀렸다**. 실제 v0.3.0 릴리스 산출물을 내려받아 검증한 결과:
+  - `tauri.conf.json`에 `bundle.macOS` 키 자체가 없고, `release.yml`에 `APPLE_*`
+    시크릿이 **워크플로 히스토리 전체에 단 한 번도** 등장하지 않는다
+  - 배포된 `.app`은 `Signature=adhoc`, `TeamIdentifier=not set`, `_CodeSignature` 없음.
+    `codesign --verify --deep --strict`·`spctl` 모두 실패 → Gatekeeper 미통과
+  - `stapler validate` → 공증 티켓 없음
+  - 동작하는 이유는 `install.sh:141`의 `xattr -rd com.apple.quarantine`
+  - `TAURI_SIGNING_PRIVATE_KEY`는 minisign **업데이터 아티팩트 서명**이며 코드 서명과 무관
+
+  즉 **서명은 Tauri와 Swift를 가르는 요인이 아니다**(양쪽 다 미서명). Sparkle이 컷오버에
+  묶여 있다는 서술도 근거가 약하다 — `tauri-plugin-updater`는 `lib.rs:11`에 등록만 되어
+  있고 프론트에서 `check()`를 호출하는 코드가 0건이라 **지금도 인앱 업데이트가 동작하지
+  않는다**. 잃는 것은 동작하는 기능이 아니라 minisign+latest.json 인프라다.
+
+  **실제 선행 조건 2개**:
+  1. ~~`make-app.sh`의 `src-tauri/` 하드 의존(버전·아이콘)~~ → **해결됨**.
+     버전은 `swift/VERSION`, 아이콘은 `swift/Resources/AppIcon.icns`로 자립
+  2. Swift 릴리스 산출물·CI (DMG 생성 + 워크플로) — `install.sh:112`가 `*aarch64.dmg`를
+     찾으므로 같은 이름 규칙을 유지하면 install.sh는 수정 불필요
+
+  **기능 격차로 인한 블로커는 없다**(코드 대조로 확인). 미이관 IPC 커맨드 12개 중 10개는
+  Tauri 앱에서도 도달 불가한 죽은 표면이다(`EnvironmentTab`이 `ProjectDetail.tsx:49`에서
+  import만 되고 렌더되지 않는다). 실제 상실은 P1 2건(컨테이너 빠른 실행 폼 —
+  `Container.quickRun`은 이미 있고 UI만 없음, Infisical 프로젝트 auto-sync)과
+  P2 편의 기능들(로그 ANSI 색·⌘F 순회, 딥링크, inspect 헤더 버튼 등)뿐이다.
+
+  **데이터 호환은 양방향 안전**: Project 29/29·Service 18/18 필드 일치, 경로·Keychain
+  동일, Rust의 레거시 마이그레이션이 재발화하지 않음 → 되돌려도 데이터가 깨지지 않는다.
 
 ## 실행·검증 커맨드
 

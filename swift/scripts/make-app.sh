@@ -2,21 +2,24 @@
 # SwiftPM 실행 파일을 .app 번들로 조립한다.
 # full Xcode 없이(Command Line Tools만) 동작해야 하므로 xcodebuild를 쓰지 않는다.
 #
-# usage: make-app.sh [version]   (version 생략 시 tauri.conf.json에서 읽음)
+# usage: make-app.sh [version]   (version 생략 시 swift/VERSION에서 읽음)
+#
+# swift/ 밖(특히 src-tauri/)에 의존하지 않는다 — Tauri가 제거돼도 그대로 동작하고,
+# swift/가 저장소 루트로 승격될 때도 경로 수정이 필요 없다.
 set -euo pipefail
 
 SWIFT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO_DIR="$(cd "$SWIFT_DIR/.." && pwd)"
-TAURI_CONF="$REPO_DIR/src-tauri/tauri.conf.json"
-ICNS_SRC="$REPO_DIR/src-tauri/icons/icon.icns"
+VERSION_FILE="$SWIFT_DIR/VERSION"
+ICNS_SRC="$SWIFT_DIR/Resources/AppIcon.icns"
 
 EXECUTABLE="AppleContainerDesktop"
 APP_NAME="Apple Container Desktop"
-BUNDLE_ID="com.boostbrothers.apple-container-desktop"   # Tauri와 동일
+# Tauri 앱과 동일 — 사용자 데이터(Application Support·Keychain) 호환에 직결되므로 바꾸지 말 것
+BUNDLE_ID="com.boostbrothers.apple-container-desktop"
 MIN_MACOS="15.0"                                        # Package.swift: .macOS(.v15)
 
-VERSION="${1:-$(plutil -extract version raw -o - "$TAURI_CONF")}"
-[ -n "$VERSION" ] || { echo "error: version을 확인할 수 없습니다 ($TAURI_CONF)" >&2; exit 1; }
+VERSION="${1:-$(cat "$VERSION_FILE" 2>/dev/null | tr -d '[:space:]')}"
+[ -n "$VERSION" ] || { echo "error: version을 확인할 수 없습니다 ($VERSION_FILE)" >&2; exit 1; }
 
 echo "==> swift build -c release"
 swift build --package-path "$SWIFT_DIR" -c release

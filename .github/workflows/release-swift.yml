@@ -1,0 +1,72 @@
+# 컷오버 주의: release.yml이 아직 태그 `v*` 트리거를 소유하고 있어, 여기에 태그 트리거를 더하면 같은 릴리스에 두 빌드가 경쟁한다. Tauri 제거 시 release.yml을 삭제하고 그 `on: push: tags: ["v*"]` 를 이 파일로 옮겨올 것.
+name: Release (Swift)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "릴리스 태그 (예: v0.4.0). 앞의 v를 뗀 값이 DMG 버전·Info.plist 버전이 된다"
+        required: true
+        type: string
+
+jobs:
+  build:
+    # macos-latest = 러너 이미지 중 가장 새 SDK. 핀 고정(macos-15)은 macOS 26 SDK를 놓쳐
+    # 네이티브 Liquid Glass가 폴백 머티리얼로 떨어질 위험이 있다
+    # (DesignSystem.swift의 `#if canImport(FoundationModels)` 가드 참고 — SDK가 없어도 빌드는 성공한다).
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 버전 해석
+        id: v
+        env:
+          TAG: ${{ inputs.tag }}
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: 자산명이 aarch64 고정이므로 arm64 러너인지 확인
+        run: '[ "$(uname -m)" = arm64 ]'
+
+      - name: 가장 새 Xcode 선택 + SDK 기록
+        run: |
+          XC="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)"
+          [ -n "$XC" ] && sudo xcode-select -s "$XC"
+          swift --version
+          SDK="$(xcrun --show-sdk-version)"
+          echo "macOS SDK: $SDK (${XC:-default})"
+          if [ "${SDK%%.*}" -lt 26 ]; then
+            echo "::warning::macOS SDK $SDK < 26 — 네이티브 Liquid Glass 대신 .ultraThinMaterial 폴백으로 빌드된다"
+          fi
+
+      - name: 릴리스 빌드
+        working-directory: swift
+        run: swift build -c release
+
+      - name: 로직 체크
+        working-directory: swift
+        run: swift run ContainerKitChecks
+
+      - name: DMG 생성
+        working-directory: swift
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: ./scripts/make-dmg.sh "$VERSION"
+
+      # 릴리스 업로드가 실패해도 산출물을 회수할 수 있게 항상 올린다.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg-${{ steps.v.outputs.version }}
+          path: swift/.build/*.dmg
+          if-no-files-found: error
+
+      - name: 릴리스에 업로드 (없으면 draft 생성 — 공개는 사람이 한다)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+                 --title "Apple Container Desktop $TAG" --notes "Swift build."
+          gh release upload "$TAG" swift/.build/Apple.Container.Desktop_*_aarch64.dmg --clobber

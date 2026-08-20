@@ -7,7 +7,7 @@ APP  := .build/AppleContainerDesktop.app
 BIN  := .build/debug/AppleContainerDesktop
 
 .DEFAULT_GOAL := help
-.PHONY: help build run app open release check check-live smoke clean
+.PHONY: help build run app dmg open release check check-live smoke clean
 
 help: ## 사용 가능한 커맨드 보기
 	@echo "Apple Container Desktop (Swift)"
@@ -27,6 +27,9 @@ release: ## 릴리스 빌드
 
 app: ## .app 번들 생성 (릴리스 빌드 + Info.plist + 아이콘 + ad-hoc 서명)
 	./scripts/make-app.sh
+
+dmg: ## 배포용 DMG 생성 (Apple.Container.Desktop_<VERSION>_aarch64.dmg)
+	./scripts/make-dmg.sh
 
 open: app ## 번들을 만들어 실제 앱처럼 실행 (권장)
 	open $(APP)
@@ -49,6 +52,6 @@ smoke: build ## 온보딩 화면·창 닫기 정책 스모크 (각 5초)
 			echo "OK: 창을 닫아도 앱이 살아있다"; pkill -f "$(BIN)"; \
 		else echo "FAIL: 창을 닫자 앱이 종료됐다"; exit 1; fi
 
-clean: ## 빌드 산출물 삭제 (.app 번들 포함 — .build 안에 있다)
+clean: ## 빌드 산출물 삭제 (.app 번들·DMG 포함 — .build 안에 있다)
 	swift package clean
-	rm -rf $(APP)
+	rm -rf $(APP) .build/*.dmg

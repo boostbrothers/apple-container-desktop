@@ -32,12 +32,24 @@ struct GlassPanel: ViewModifier {
             content.background(
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .fill(Color(nsColor: .windowBackgroundColor)))
-        } else if #available(macOS 26.0, *) {
-            content.glassEffect(in: .rect(cornerRadius: cornerRadius))
         } else {
+            // glassEffect는 런타임 가드(#available)만으로는 부족하고 macOS 26 SDK가 있어야 컴파일된다.
+            // FoundationModels는 macOS 26 SDK에서 처음 등장하므로 SDK 세대 판별용으로 쓴다
+            // (컴파일러 버전은 swift.org 툴체인 + 구버전 SDK 조합에서 틀린다).
+            // CI 러너에 구버전 SDK만 있어도 빌드가 되게 하려는 것 — 로컬(macOS 26)에선 항상 네이티브 glass.
+            #if canImport(FoundationModels)
+            if #available(macOS 26.0, *) {
+                content.glassEffect(in: .rect(cornerRadius: cornerRadius))
+            } else {
+                content.background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: cornerRadius))
+            }
+            #else
             content.background(
                 .ultraThinMaterial,
                 in: RoundedRectangle(cornerRadius: cornerRadius))
+            #endif
         }
     }
 }
