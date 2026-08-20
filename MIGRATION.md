@@ -106,7 +106,11 @@ Swift 쪽에 이관하지 않는다.
   - [x] Containers 목록: 프로젝트 그룹핑+Standalone, All/Running/Stopped 세그먼트,
         행 액션(start/stop/restart/copy ID/delete 확인)·컨텍스트 메뉴·prune, 빈 상태
   - [x] 실행 스모크: 빌드된 바이너리 3초 구동 확인 (크래시 없음)
-  - [ ] Images/Volumes/Networks 목록 (Containers 패턴 복제 — 병렬 fan-out 예정)
+  - [x] Images/Volumes/Networks 목록 (Containers를 본보기로 병렬 생성 후 라우팅 스티칭).
+        Images는 Pull 시트(스트리밍 진행 로그), Volumes/Networks는 생성 시트.
+        Networks의 `default`는 삭제 비활성 + IPv6 뱃지
+  - [x] 파괴적 액션 에러 표시 수정: `DestructiveConfirmation.action`을 throwing으로
+        바꿔 삭제/prune 실패가 조용히 삼켜지지 않고 alert로 노출되게 함(4화면 8곳)
   - [ ] Container Inspect(탭 5종) + Logs 뷰(링버퍼, follow/pause, 검색)
   - [ ] Projects/Environment/Domains/Registries/Settings 4종/Onboarding
 - **Phase 4 — 인프라**: `MenuBarExtra`/`NSStatusItem` 트레이(5s 갱신, 닫기=숨기기),

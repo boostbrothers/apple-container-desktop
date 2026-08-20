@@ -180,5 +180,7 @@ struct DestructiveConfirmation: Identifiable {
     let title: String
     let message: String
     let actionLabel: String
-    let action: @Sendable () -> Void
+    /// throws — 실패를 삼키면 삭제 실패가 성공처럼 보인다. 호출부는 runCLI로 감싸
+    /// 에러를 사용자에게 표시할 책임이 있다.
+    let action: @Sendable () throws -> Void
 }

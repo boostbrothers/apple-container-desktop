@@ -104,6 +104,12 @@ struct ContentView: View {
         switch selection {
         case .containers:
             ContainersView()
+        case .images:
+            ImagesView()
+        case .volumes:
+            VolumesView()
+        case .networks:
+            NetworksView()
         default:
             EmptyState(
                 icon: selection?.symbol ?? "hammer",

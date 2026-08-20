@@ -59,7 +59,7 @@ struct ContainersView: View {
                             title: "Prune stopped containers?",
                             message: "This removes all stopped containers. This action cannot be undone.",
                             actionLabel: "Prune",
-                            action: { _ = try? Container.prune() })
+                            action: { _ = try Container.prune() })
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -158,7 +158,7 @@ struct ContainersView: View {
                 title: "Delete “\(container.name)”?",
                 message: "This action cannot be undone.",
                 actionLabel: "Delete",
-                action: { try? Container.remove(id) })
+                action: { try Container.remove(id) })
         }
     }
 }
