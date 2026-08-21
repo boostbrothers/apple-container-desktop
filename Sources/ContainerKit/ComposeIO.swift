@@ -89,7 +89,8 @@ public enum ComposeIO {
                     restart: serdeString(svc?["restart"]),
                     dependsOn: dependsOn(from: svc?["depends_on"]),
                     cpus: cpus(from: svc),
-                    memory: memory(from: svc)))
+                    memory: memory(from: svc),
+                    buildArgs: buildArgs(fromBuild: svc?["build"])))
         }
         // 프로젝트는 import 후에도 기본 서비스를 하나 갖고 있어야 한다.
         if !services.contains(where: { $0.isDefault }), !services.isEmpty {
@@ -167,14 +168,35 @@ public enum ComposeIO {
         }
         if !volumesMap.isEmpty { root[scalar("volumes")] = .mapping(volumesMap) }
 
+        let body: String
         do {
             // allowUnicode: 한글 env 값을 \uXXXX로 escape하지 않는다 (serde_yaml과 동일).
             // width -1: 긴 스칼라를 접지 않는다.
-            return try Yams.serialize(
+            body = try Yams.serialize(
                 node: .mapping(root), width: -1, allowUnicode: true)
         } catch {
             throw ComposeError.serializeFailed("\(error)")
         }
+        return redactionNote(for: servicesToExport) + body
+    }
+
+    /// 시크릿 build arg는 값이 빠진 채 내보내지므로, 무엇이 빠졌는지 파일 상단 주석으로
+    /// 남긴다 — 안 그러면 이 파일을 그대로 `docker compose`에 물린 사람이 빌드가 왜
+    /// 깨지는지 알 방법이 없다. 뺄 것이 없으면 빈 문자열.
+    public static func redactionNote(for services: [Service]) -> String {
+        let redacted = services.compactMap { svc -> (name: String, keys: [String])? in
+            let keys = svc.buildArgs
+                .filter { $0.secret && !$0.key.trimmingCharacters(in: .whitespaces).isEmpty }
+                .map(\.key)
+            return keys.isEmpty ? nil : (svc.name, keys)
+        }
+        guard !redacted.isEmpty else { return "" }
+        var note = "# note: the following secret build args were redacted from this export\n"
+        note += "#       (they remain encrypted in the app's project store):\n"
+        for entry in redacted {
+            note += "#   service '\(entry.name)': \(entry.keys.joined(separator: ", "))\n"
+        }
+        return note + "\n"
     }
 
     public static func exportFile(project: Project, path: String) throws {
@@ -228,6 +250,43 @@ public enum ComposeIO {
         guard let build else { return nil }
         if build.scalar != nil { return nil }
         return serdeString(build.mapping?["dockerfile"])
+    }
+
+    /// compose `build.args` → [BuildArg] (Rust `parse_build_args`).
+    /// 맵(`{K: v}`)과 리스트(`["K=v"]`) 양쪽을 받는다. 리스트는 **첫 `=`에서만** 자르고
+    /// (`FOO=a=b=c` → `a=b=c`), `=`가 없으면 값이 빈 문자열이다. 빈 키는 버리고,
+    /// 같은 키가 두 번 나오면 나중 값이 이긴다(첫 위치 유지).
+    ///
+    /// **가져온 값은 절대 secret이 아니다** — compose 파일에는 그 정보가 없다.
+    /// 시크릿으로 쓸 값은 사용자가 UI에서 직접 표시해야 암호화된다.
+    private static func buildArgs(fromBuild build: Node?) -> [BuildArg] {
+        guard let args = build?.mapping?["args"] else { return [] }
+        var out: [BuildArg] = []
+        func put(_ rawKey: String, _ value: String) {
+            let key = rawKey.trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty else { return }
+            if let index = out.firstIndex(where: { $0.key == key }) {
+                out[index].value = value
+            } else {
+                out.append(BuildArg(key: key, value: value))
+            }
+        }
+        if let map = args.mapping {
+            for (keyNode, valueNode) in map {
+                guard let key = serdeString(keyNode) else { continue }
+                put(key, envScalarText(valueNode))
+            }
+        } else if let seq = args.sequence {
+            for item in seq {
+                guard let text = serdeString(item) else { continue }
+                guard let eq = text.firstIndex(of: "=") else {
+                    put(text, "")
+                    continue
+                }
+                put(String(text[text.startIndex..<eq]), String(text[text.index(after: eq)...]))
+            }
+        }
+        return out
     }
 
     /// Rust: 문자열이면 그대로, 시퀀스면 공백 join(빈 시퀀스는 `""`), 그 외 None.
@@ -328,6 +387,15 @@ public enum ComposeIO {
             var build = Node.Mapping([])
             build[scalar("context")] = scalar(".")
             build[scalar("dockerfile")] = scalar(dockerfile)
+            // 시크릿 build arg는 내보내지 않는다 — 파일 상단 주석으로만 알린다
+            // (`redactedBuildArgKeys`). compose 파일은 보통 커밋되기 때문이다.
+            var args = Node.Mapping([])
+            for arg in svc.buildArgs where !arg.secret {
+                let key = arg.key.trimmingCharacters(in: .whitespaces)
+                if key.isEmpty { continue }
+                args[scalar(key)] = scalar(arg.value)
+            }
+            if !args.isEmpty { build[scalar("args")] = .mapping(args) }
             map[scalar("build")] = .mapping(build)
         }
 

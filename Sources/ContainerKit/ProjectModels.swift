@@ -58,6 +58,39 @@ public struct VolumeMount: Codable, Hashable, Sendable {
     }
 }
 
+/// 서비스 이미지 빌드 시 `container build --build-arg KEY=VALUE`로 넘길 값.
+/// `secret`이면 [EnvVarEntry]와 **같은 포맷**(`enc:v1:` AES-GCM)으로 암호화해 저장한다.
+public struct BuildArg: Codable, Hashable, Sendable {
+    public var key: String
+    /// 평문, 또는 `secret`일 때 `enc:v1:` 암호문.
+    public var value: String
+    public var secret: Bool
+
+    enum CodingKeys: String, CodingKey { case key, value, secret }
+
+    public init(key: String, value: String, secret: Bool = false) {
+        self.key = key
+        self.value = value
+        self.secret = secret
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        value = try c.decode(String.self, forKey: .value)
+        secret = try c.decodeIfPresent(Bool.self, forKey: .secret) ?? false
+    }
+
+    /// Dockerfile `ARG` 이름 규칙 = 셸 식별자(`[A-Za-z_][A-Za-z0-9_]*`).
+    /// 어긋난 이름은 `container build`가 무시하거나 거부하므로 UI가 저장 전에 막는다.
+    public static func isValidKey(_ key: String) -> Bool {
+        guard let first = key.first, first.isASCII, first.isLetter || first == "_" else {
+            return false
+        }
+        return key.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+    }
+}
+
 public struct ProjectEnvBinding: Codable, Hashable, Sendable {
     public var profileId: String?
     public var selectAll: Bool
@@ -108,10 +141,12 @@ public struct Service: Codable, Hashable, Sendable, Identifiable {
     public var dependsOn: [String]
     public var cpus: String?
     public var memory: String?
+    public var buildArgs: [BuildArg]
 
     enum CodingKeys: String, CodingKey {
         case id, name, image, dockerfile, ports, volumes, network, restart, cpus, memory
         case isDefault = "is_default"
+        case buildArgs = "build_args"
         case workingDir = "working_dir"
         case startupCommand = "startup_command"
         case remoteDebug = "remote_debug"
@@ -127,7 +162,7 @@ public struct Service: Codable, Hashable, Sendable, Identifiable {
                 debugPort: UInt16? = nil, envVars: [EnvVarEntry] = [],
                 envBinding: ProjectEnvBinding = ProjectEnvBinding(), network: String? = nil,
                 restart: String? = nil, dependsOn: [String] = [], cpus: String? = nil,
-                memory: String? = nil) {
+                memory: String? = nil, buildArgs: [BuildArg] = []) {
         self.id = id
         self.name = name
         self.isDefault = isDefault
@@ -146,6 +181,7 @@ public struct Service: Codable, Hashable, Sendable, Identifiable {
         self.dependsOn = dependsOn
         self.cpus = cpus
         self.memory = memory
+        self.buildArgs = buildArgs
     }
 
     public init(from decoder: Decoder) throws {
@@ -168,6 +204,7 @@ public struct Service: Codable, Hashable, Sendable, Identifiable {
         dependsOn = try c.decodeIfPresent([String].self, forKey: .dependsOn) ?? []
         cpus = try c.decodeIfPresent(String.self, forKey: .cpus)
         memory = try c.decodeIfPresent(String.self, forKey: .memory)
+        buildArgs = try c.decodeIfPresent([BuildArg].self, forKey: .buildArgs) ?? []
     }
 }
 

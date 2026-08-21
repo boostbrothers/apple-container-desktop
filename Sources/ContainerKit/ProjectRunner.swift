@@ -42,6 +42,23 @@ public enum ProjectRunner {
         return result
     }
 
+    /// `container build` 인자 조립 (build_cli_args_for_build 포팅).
+    /// `buildArgs`는 **이미 복호화된** (key, value) 쌍 — 복호화 실패 경고/스킵은
+    /// 호출자(오케스트레이션)가 담당한다. 빈 키는 여기서 떨군다: `--build-arg =v`는
+    /// CLI가 거부해 빌드 전체가 깨진다.
+    public static func buildArguments(
+        imageTag: String, dockerfile: String, buildArgs: [(key: String, value: String)] = []
+    ) -> [String] {
+        var args = ["build", "-t", imageTag, "-f", dockerfile]
+        for (key, value) in buildArgs {
+            let key = key.trimmingCharacters(in: .whitespaces)
+            if key.isEmpty { continue }
+            args += ["--build-arg", "\(key)=\(value)"]
+        }
+        args.append(".")
+        return args
+    }
+
     /// `container run` 인자 조립 (run_single_service 1349-1469행과 동일한 순서).
     /// env는 이미 복호화된 (key, value) 쌍으로 주입받는 순수 함수 —
     /// 복호화 실패 경고/스킵 처리는 호출자(오케스트레이션)가 담당한다.

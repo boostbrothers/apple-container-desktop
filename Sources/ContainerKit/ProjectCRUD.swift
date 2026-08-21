@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// `detect_project_type` 결과 (cli/types.rs ProjectTypeDetection 대응).
@@ -153,36 +154,69 @@ public enum ProjectCRUD {
         return result
     }
 
-    /// 서비스 저장 직전 마스킹된 시크릿을 디스크의 값으로 되돌린다 (순수 함수).
+    /// 서비스 저장 직전 시크릿 정리 (순수 함수 — 키를 주입받아 Keychain 없이 검증 가능).
     ///
     /// [addService]/[updateService]는 [preservingSecrets]를 타지 않는다 (그건 [updateProject]
-    /// 전용). 마스킹 플레이스홀더를 그대로 저장하면 기존 암호문이 파괴되므로, 사용자가 손대지
-    /// 않은 시크릿은 저장 직전에 디스크 값으로 복원한다. 키를 바꾼 채 값을 다시 입력하지 않으면
-    /// 복원할 짝이 없어 [ProjectCRUDError.secretNeedsReentry]로 **저장을 거부한다** —
-    /// 마스크 문자열을 값으로 심는 것보다 낫다.
+    /// 전용). 그래서 시크릿에 필요한 두 가지를 여기서 함께 처리한다:
     ///
-    /// - Parameter stored: 디스크에 저장된 **같은 서비스**의 envVars. 마스킹된 시크릿이 없으면
-    ///   조회조차 하지 않는다.
-    public static func restoringServiceSecrets(
-        _ service: Service, stored: [EnvVarEntry]
+    /// 1. **마스크 복원** — 사용자가 손대지 않은 시크릿은 [secretMask]로 돌아온다. 그대로
+    ///    저장하면 기존 암호문이 파괴되므로 디스크 값으로 되돌린다. 키를 바꾼 채 값을 다시
+    ///    입력하지 않아 복원할 짝이 없으면 [ProjectCRUDError.secretNeedsReentry]로 **저장을
+    ///    거부한다** — 마스크 문자열을 값으로 심는 것보다 낫다.
+    /// 2. **평문 암호화** — 새로 입력된 시크릿은 평문 상태로 들어온다. 그대로 두면
+    ///    projects.json에 평문으로 남는데, 실행 경로(`ProjectOrchestrator`)가
+    ///    `isEncrypted` 조건부 복호화라 **에러 없이 그냥 동작해** 유출이 조용히 지나간다.
+    ///    `ensureEncrypted`로 막는다 (이미 `enc:v1:`이면 그대로 통과 — 재암호화하지 않는다).
+    ///
+    /// envVars와 buildArgs 양쪽에 같은 규칙을 적용한다.
+    ///
+    /// - Parameter stored: 디스크에 저장된 **같은 서비스** (신규 서비스면 nil).
+    public static func reconcileServiceSecrets(
+        _ service: Service, stored: Service?, key: SymmetricKey
     ) throws -> Service {
-        guard service.envVars.contains(where: { $0.secret && $0.value == secretMask }) else {
-            return service
-        }
         var result = service
-        for (index, entry) in result.envVars.enumerated()
-        where entry.secret && entry.value == secretMask {
-            // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
-            // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
-            guard let previous = stored.first(where: {
-                $0.secret && $0.profile == entry.profile
-                    && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
-            }) else {
-                throw ProjectCRUDError.secretNeedsReentry(entry.key)
-            }
-            result.envVars[index].value = previous.value
+
+        for (index, entry) in result.envVars.enumerated() where entry.secret {
+            result.envVars[index].value = try reconciledSecret(
+                entry.value, name: entry.key, cryptoKey: key,
+                // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
+                // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
+                // 같은 key가 프로파일별로 따로 있으므로 profile까지 일치해야 한다.
+                previous: {
+                    stored?.envVars.first {
+                        $0.secret && $0.profile == entry.profile
+                            && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
+                    }?.value
+                })
         }
+
+        // build arg에는 profile 개념이 없다 — key만으로 매칭한다.
+        for (index, arg) in result.buildArgs.enumerated() where arg.secret {
+            result.buildArgs[index].value = try reconciledSecret(
+                arg.value, name: arg.key, cryptoKey: key,
+                previous: {
+                    stored?.buildArgs.first {
+                        $0.secret
+                            && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == arg.key
+                    }?.value
+                })
+        }
+
         return result
+    }
+
+    /// 시크릿 값 하나의 처리: 마스크면 디스크 값 복원(짝이 없으면 저장 거부),
+    /// 아니면 `ensureEncrypted`(이미 암호문이면 그대로 — 이중 암호화하지 않는다).
+    private static func reconciledSecret(
+        _ value: String, name: String, cryptoKey: SymmetricKey, previous: () -> String?
+    ) throws -> String {
+        guard value == secretMask else {
+            return try EnvCrypto.ensureEncrypted(value, key: cryptoKey)
+        }
+        guard let restored = previous() else {
+            throw ProjectCRUDError.secretNeedsReentry(name)
+        }
+        return restored
     }
 
     public static func updateProject(_ project: Project) throws {
@@ -212,22 +246,27 @@ public enum ProjectCRUD {
     /// 이름 중복 시 실패. 반환은 갱신된 프로젝트.
     @discardableResult
     public static func addService(projectId: String, service: Service) throws -> Project {
-        try mutate(projectId) { project in
+        let key = try EnvCrypto.getOrCreateKey()
+        return try mutate(projectId) { project in
             guard !project.services.contains(where: { $0.name == service.name }) else {
                 throw ProjectCRUDError.serviceNameTaken(service.name)
             }
-            project.services.append(service)
+            // 신규 서비스라 복원할 디스크 값이 없다 — 마스크가 섞여 오면 저장을 거부한다.
+            project.services.append(
+                try reconcileServiceSecrets(service, stored: nil, key: key))
         }
     }
 
     /// id로 교체. 이름 중복 검사는 하지 않는다 (Rust와 동일 — 개명으로 중복 가능).
     @discardableResult
     public static func updateService(projectId: String, service: Service) throws -> Project {
-        try mutate(projectId) { project in
+        let key = try EnvCrypto.getOrCreateKey()
+        return try mutate(projectId) { project in
             guard let idx = project.services.firstIndex(where: { $0.id == service.id }) else {
                 throw ProjectCRUDError.serviceNotFound
             }
-            project.services[idx] = service
+            project.services[idx] = try reconcileServiceSecrets(
+                service, stored: project.services[idx], key: key)
         }
     }
 

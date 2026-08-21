@@ -44,10 +44,10 @@ Sources/ContainerKit/            # CLI 실행·파싱·도메인 로직 (UI 무�
 ├── SystemProperties.swift       # system property list(TOML) → dotted key 맵 (읽기 전용)
 ├── SystemServices.swift         # DNS·Registry·ResourceSettings·AppSettingsStore·OnboardingService
 ├── TerminalLauncher.swift       # container exec -it 를 사용자 터미널 앱에서 열기 (osascript)
-├── ProjectModels.swift          # projects.json 스키마 (Project/Service/VolumeMount/EnvVarEntry…)
+├── ProjectModels.swift          # projects.json 스키마 (Project/Service/VolumeMount/EnvVarEntry/BuildArg…)
 ├── ProjectStore.swift           # projects.json 로드·저장
 ├── ProjectCRUD.swift            # 프로젝트/서비스 CRUD + 프로젝트 타입 감지
-├── ProjectRunner.swift          # run 인자 조립 + 의존성 위상 정렬 (순수 로직)
+├── ProjectRunner.swift          # run·build 인자 조립 + 의존성 위상 정렬 (순수 로직)
 ├── ProjectOrchestrator.swift    # up/stop/rebuild 오케스트레이션 actor (진행 로그 emit 클로저)
 ├── ProjectStatus.swift          # 프로젝트별 컨테이너 상태 집계
 ├── ComposeIO.swift              # docker-compose.yml ↔ Project 변환 (Yams)
@@ -117,6 +117,8 @@ make clean
 - **창을 닫아도 앱이 살아있다**: `AppDelegate`가 종료를 막고 `MenuBarExtra`로 상주한다. 종료는 트레이 Quit만. `make smoke`가 이 정책을 검증한다
 - **Container Domains**: 내장 DNS(`container system dns create/delete/list`) 기반 도메인 라우팅. 기본 도메인 지정은 1.0.0에서 불가(아래 Resource Settings와 같은 이유)
 - **Environment Management**: 글로벌/프로젝트별 환경변수 프로파일, Infisical 연동, `enc:v1:` AES-GCM 암호화
+- **Build Arguments**: 서비스별 `build_args` → `container build --build-arg K=V`. 시크릿은 env_vars와 **같은 `enc:v1:` 포맷**으로 저장되고, compose 익스포트에서는 값이 빠진 채 파일 상단 주석으로만 알린다. compose에서 가져온 값은 secret 정보가 없으므로 **항상 secret=false**다
+- **서비스 시크릿은 저장 시점에 암호화된다** — `ProjectCRUD.reconcileServiceSecrets`가 `addService`/`updateService` 양쪽에서 ① 마스크(`••••••••`)로 돌아온 값을 디스크 값으로 복원하고 ② 새로 입력된 평문을 `ensureEncrypted`로 암호화한다. **새 시크릿 필드를 추가하면 이 함수에도 넣을 것** — 실행 경로는 `isEncrypted` 조건부 복호화라 평문이어도 그냥 동작해서 유출이 조용히 지나간다
 - **Resource Settings**: `container system property list`(flat TOML) 파싱으로 기본 컨테이너/빌더 CPU/메모리 **읽기 전용** 표시. 1.0.0이 `property get/set`을 제거해 앱에서 값을 바꿀 수 없다 (`SystemProperties.setUnsupported`)
 - **Registry Management**: `container registry login/logout/list`. login은 stdin 파이프가 필요해 `ContainerCLI.run`이 아닌 전용 실행기를 쓴다
 - **전송 계층은 CLI 서브프로세스다. SDK/XPC로 바꾸지 말 것.** Apple이 `apple/container`의 `ContainerAPIClient`(XPC 직결)와 `apple/containerization`을 SwiftPM 패키지로 공개하고 있고, 우리 환경(CLT-only·ad-hoc 서명)에서 **실제로 빌드·연결되는 것도 실측 확인**됐다. 그럼에도 유지하는 근거와 결정을 뒤집어야 하는 **전환 신호 4개**, 그리고 전환 시의 하이브리드 설계는 **`docs/transport-decision.md`**에 있다. 전환을 검토하려면 그 문서의 신호가 켜졌는지 먼저 확인할 것
