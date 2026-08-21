@@ -119,6 +119,7 @@ make clean
 - **Environment Management**: 글로벌/프로젝트별 환경변수 프로파일, Infisical 연동, `enc:v1:` AES-GCM 암호화
 - **Resource Settings**: `container system property list`(flat TOML) 파싱으로 기본 컨테이너/빌더 CPU/메모리 **읽기 전용** 표시. 1.0.0이 `property get/set`을 제거해 앱에서 값을 바꿀 수 없다 (`SystemProperties.setUnsupported`)
 - **Registry Management**: `container registry login/logout/list`. login은 stdin 파이프가 필요해 `ContainerCLI.run`이 아닌 전용 실행기를 쓴다
+- **전송 계층은 CLI 서브프로세스다. SDK/XPC로 바꾸지 말 것.** Apple이 `apple/container`의 `ContainerAPIClient`(XPC 직결)와 `apple/containerization`을 SwiftPM 패키지로 공개하고 있고, 우리 환경(CLT-only·ad-hoc 서명)에서 **실제로 빌드·연결되는 것도 실측 확인**됐다. 그럼에도 유지하는 근거와 결정을 뒤집어야 하는 **전환 신호 4개**, 그리고 전환 시의 하이브리드 설계는 **`docs/transport-decision.md`**에 있다. 전환을 검토하려면 그 문서의 신호가 켜졌는지 먼저 확인할 것
 - **자동 업데이트는 없다.** 이전 Tauri 구현에도 사실상 없었다(업데이터 플러그인이 등록만 되고 호출되지 않았다). "복원"하지 말 것 — 새로 만드는 기능이다
 - **사용자 데이터는 이전 Tauri 앱과 완전 호환**(마이그레이션 없음): `~/Library/Application Support/apple-container-desktop/`의 `projects.json`·`env-store.json`·`app-settings.json` + Keychain(`apple-container-desktop` / `env-encryption-key`). 그래서 **번들 ID `com.boostbrothers.apple-container-desktop`(make-app.sh), 위 디렉토리명, Keychain 서비스명, JSON 키의 snake_case를 바꾸지 말 것** — 바꾸는 순간 기존 사용자의 프로젝트와 시크릿이 사라진다
 - CI/CD: GitHub Actions `.github/workflows/release-swift.yml` (macOS aarch64 전용)
