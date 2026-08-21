@@ -94,7 +94,7 @@ struct ServiceEditSheet: View {
         _excludedKeys = State(initialValue: Set(binding.excludedKeys))
         // 시크릿은 화면에 평문(또는 암호문)을 싣지 않는다. 호출자가 마스킹하지 않은
         // 서비스를 넘겨도 여기서 한 번 더 마스킹하고, 저장 시 손대지 않은 항목은
-        // 디스크 값으로 되돌린다 (`ProjectCRUD.restoringServiceSecrets`).
+        // 디스크 값으로 되돌린다 (`ProjectCRUD.reconcileServiceSecrets`).
         _envVars = State(initialValue: (service?.envVars ?? []).map { entry in
             var entry = entry
             if entry.secret { entry.value = secretMask }
@@ -594,15 +594,12 @@ struct ServiceEditSheet: View {
         busy = true
         error = nil
         runCLI({
-            let onDisk = try ProjectStore.load()
-                .first { $0.id == pid }?
-                .services.first { $0.id == built.id }?
-                .envVars ?? []
-            let stored = try ProjectCRUD.restoringServiceSecrets(built, stored: onDisk)
+            // 마스크 복원과 평문 시크릿 암호화는 ProjectCRUD가 저장 직전에 처리한다
+            // (`reconcileServiceSecrets`) — 여기서 미리 손대면 두 번 도는 셈이 된다.
             if creating {
-                _ = try ProjectCRUD.addService(projectId: pid, service: stored)
+                _ = try ProjectCRUD.addService(projectId: pid, service: built)
             } else {
-                _ = try ProjectCRUD.updateService(projectId: pid, service: stored)
+                _ = try ProjectCRUD.updateService(projectId: pid, service: built)
             }
         }, onError: {
             busy = false
