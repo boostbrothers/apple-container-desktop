@@ -511,10 +511,10 @@ Where this lands in our app today:
 |---|---|---|
 | Log toolbar, `ContainerLogsView.swift:131` | One `glassPanel` around plain controls | **Fine as is.** The moment those buttons become `.buttonStyle(.glass)`, drop the outer panel and wrap the row in a container — otherwise it is glass-on-glass (§11.2) *and* an uncontained cluster |
 | `DaemonStatusPill`, `App.swift:219` | Single pill in `.safeAreaInset(edge: .bottom)` | Same conditional: one shape today, container required if it ever splits into pill + separate glass action button |
-| `FormGroup` × 4, `ServiceEditSheet.swift:619` | Four sibling glass panels, 16pt apart in one scroll view | **The clearest existing candidate.** They read as one stack of grouped fields; a container is what makes them behave as one glass surface |
+| `FormGroup` × 4, `ServiceEditSheet.swift:619` | **Adopted** — wrapped in `glassCluster(spacing: 16)` (`ServiceEditSheet.swift:128`) | They read as one stack of grouped fields, so the container is what makes them behave as one glass surface. The only container in the app |
 | `SectionCard` stacks (`ContainerInspectView`, `SettingsView`, `ProjectDetailView`) | Multiple sibling panels per page | Independent cards, separated by headers and 20pt page margins — a container is optional and low-value here |
 
-Adopting a container is gated work: use the `glassCluster` wrapper from §11.5, never an inline `#if` at the call site.
+Adopting a container is gated work: use the `glassCluster` wrapper from §11.5 (implemented in `DesignSystem.swift:64` — note it is `@MainActor`, since `GlassEffectContainer.init` is), never an inline `#if` at the call site.
 
 ### 11.9 Concentric Corners
 
@@ -561,7 +561,7 @@ Verified against the source. This table records **where we actually are**, so th
 | `.glassPanel(cornerRadius:)` | **Yes** | 5 call sites: `App.swift` (daemon pill), `ProjectsView` / `ContainerLogsView` / `ServiceEditSheet` (floating panels), `DesignSystem` (`SectionCard` — every page-level card reaches glass through this one) |
 | `.ultraThinMaterial` fallback | **Yes** | Same modifier, pre-26 SDK / pre-26 OS branch |
 | Reduce Transparency solid fallback | **Yes** | Same modifier, first branch |
-| `GlassEffectContainer` | No | §11.8 names the candidates |
+| `GlassEffectContainer` | **Yes** | One site: the four `FormGroup` panels in `ServiceEditSheet`, via the `glassCluster` gated wrapper (`DesignSystem.swift:64`). Remaining candidates in §11.8 |
 | `.glassEffectID(_:in:)` / `.glassEffectUnion(id:namespace:)` | No | No morphing UI yet |
 | `.glassEffectTransition(.matchedGeometry)` | No | See §21.4 |
 | `.glassEffect(.regular.interactive())` | No | No glass shape is a tap target (§11.10) |

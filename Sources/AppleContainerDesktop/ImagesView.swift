@@ -181,7 +181,7 @@ private struct ImagePullSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(log.enumerated()), id: \.offset) { _, line in
                         Text(line)
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(size: 12, design: .monospaced))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -192,7 +192,7 @@ private struct ImagePullSheet: View {
             // ContainerLogsView와 같은 솔리드 잉크 레이어 — 모노스페이스 가독성이 우선.
             .background(
                 Color(nsColor: .textBackgroundColor),
-                in: RoundedRectangle(cornerRadius: 6))
+                in: RoundedRectangle(cornerRadius: 12))
             .defaultScrollAnchor(.bottom)
 
             if let errorMessage {

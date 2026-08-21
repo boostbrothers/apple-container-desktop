@@ -60,6 +60,27 @@ extension View {
     }
 }
 
+/// 인접한 glass 표면을 한 덩어리로 묶는다 (§11.8) — 안 묶으면 각 패널이 배경을 따로
+/// 샘플링해 블렌딩이 에러 없이 조용히 빠진다.
+/// 구버전 SDK/OS에선 자식을 그대로 반환한다 — 폴백이 뷰 트리를 쪼개지 않게 하는 것이
+/// 이 래퍼의 존재 이유다 (§11.5, 게이트 패턴은 `GlassPanel`과 동일).
+/// `GlassEffectContainer.init`이 `@MainActor`라 래퍼도 메인 액터에 고정한다 (뷰 body에서만 부른다).
+@MainActor
+@ViewBuilder
+func glassCluster<Content: View>(
+    spacing: CGFloat = 16, @ViewBuilder content: () -> Content
+) -> some View {
+    #if canImport(FoundationModels)
+    if #available(macOS 26.0, *) {
+        GlassEffectContainer(spacing: spacing) { content() }
+    } else {
+        content()
+    }
+    #else
+    content()
+    #endif
+}
+
 // ─── 상태 뱃지 (§16.3 — 색+아이콘 동시 제공, 색 의존 금지) ───
 
 struct StatusBadge: View {

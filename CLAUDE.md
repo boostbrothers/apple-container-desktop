@@ -105,10 +105,10 @@ make clean
 - **줄 스트리밍은 `lineStream`(GCD `readabilityHandler`)만 쓴다.** `FileHandle.bytes.lines`는 현재 실행자에서 블로킹 읽기를 해, actor의 직렬 실행자에서 stdout/stderr를 동시에 읽으면 데이터가 안 오는 쪽(보통 stderr)이 실행자를 붙잡아 다른 쪽을 굶긴다 — `container logs -f`가 줄을 쏟는데 0줄로 관측되던 원인. `CLIProcess.runStreaming`이 이 방식으로 두 파이프를 태스크 그룹에서 읽는다
 - **팔로우 프로세스 정리**: `logs -f` 같은 자식은 `LiveProcesses.shared`가 추적한다. Foundation `Process`에는 tokio의 `kill_on_drop`이 없으므로, 앱 종료 시점에 `LiveProcesses.shared.terminateAll()`을 반드시 부른다(`AppDelegate`)
 - **Liquid Glass는 항상 적용**: `DesignSystem.swift`의 `glassPanel()` — macOS 26 SDK가 있으면 네이티브 `.glassEffect()`, 없으면 `.ultraThinMaterial`, Reduce Transparency면 솔리드. SDK 세대 판정은 `#if canImport(FoundationModels)`(macOS 26 SDK에서 처음 등장). 컴파일러 버전으로 판정하면 swift.org 툴체인 + 구버전 SDK 조합에서 틀린다. 디자인 언어 정본은 **DESIGN.md §11**이고, 아래는 코드로 지켜야 하는 규칙만이다
-  - **현재 채택 수준**: glass는 `glassPanel()` 경유 `.glassEffect(in: .rect(cornerRadius:))` **하나뿐**이다. `GlassEffectContainer`·`glassEffectID`/`Union`/`Transition`·`.interactive()`·`.clear`·`.tint()`·`buttonStyle(.glass/.glassProminent)`·`ConcentricRectangle`·`backgroundExtensionEffect`·`scrollEdgeEffect*`는 **하나도 쓰지 않는다**. 즉 지금은 Liquid Glass를 "반투명 배경 머티리얼"로만 쓰고 있다 — 아래 규칙은 그걸 넘어설 때 지켜야 하는 것들이다
+  - **현재 채택 수준**: glass 표면은 `glassPanel()` 경유 `.glassEffect(in: .rect(cornerRadius:))` **하나뿐**이고, 여기에 클러스터링(`GlassEffectContainer`)이 **한 곳** 붙어 있다(`ServiceEditSheet`의 FormGroup 4개 — `glassCluster` 경유). `glassEffectID`/`Union`/`Transition`·`.interactive()`·`.clear`·`.tint()`·`buttonStyle(.glass/.glassProminent)`·`ConcentricRectangle`·`backgroundExtensionEffect`·`scrollEdgeEffect*`는 **하나도 쓰지 않는다** — 아래 규칙은 그걸 넘어설 때 지켜야 하는 것들이다
   - **glass는 콘텐츠 위에 떠 있는 인터페이스 레이어용이다.** 카드·시트·HUD 툴바처럼 콘텐츠 위에 뜨는 표면에만 쓴다. **콘텐츠 자체(로그 본문·테이블 행·코드 블록)와 큰 배경 면에는 쓰지 않는다** — 윈도우/사이드바 배경은 `NavigationSplitView`·시스템 머티리얼이 이미 처리한다
   - **glass on glass 금지.** glassPanel을 중첩하지 말 것. `SectionCard`는 이미 `glassPanel()`을 내장하므로 그 안의 행을 다시 감싸면 두 겹이 된다
-  - **인접한 glass가 둘 이상이면 `GlassEffectContainer`로 묶는다.** 안 묶으면 각 glass가 따로 렌더돼 블렌딩·모핑이 의도대로 나오지 않는다. **현재 코드에는 컨테이너가 한 곳도 없다** — 툴바 옆에 pill을 붙이는 식으로 glass 표면을 나란히 놓게 되면 그때 컨테이너를 도입할 것
+  - **인접한 glass가 둘 이상이면 `GlassEffectContainer`로 묶는다.** 안 묶으면 각 glass가 따로 렌더돼 블렌딩·모핑이 의도대로 나오지 않는다. 직접 `#if`를 쓰지 말고 `DesignSystem.swift`의 **`glassCluster(spacing:)`** 를 쓸 것 — SDK/런타임 이중 게이트가 들어 있고 폴백은 자식을 그대로 반환한다. 현재 채택은 `ServiceEditSheet`의 FormGroup 4개 한 곳뿐이다(페이지 레벨 `SectionCard` 스택은 헤더·20pt 여백으로 분리돼 있어 대상이 아니다)
   - **중첩된 둥근 모서리는 동심(concentric)이어야 한다** — 안쪽 반경 = 바깥 반경 − 안쪽 여백. 손으로 계산하지 말고 `.rect(corners: .concentric)` / `ConcentricRectangle` / `.containerShape(.rect(cornerRadius:))`를 쓴다
   - **탭 가능한 glass에는 `.interactive()`를 준다.** 반대로 정적인 패널에 붙이지 말 것
   - **`.regular`가 기본, `.clear`는 뒤 콘텐츠가 강하게 비쳐야 할 때만** 쓰고 그 경우 텍스트 가독성 보조 레이어를 함께 깐다. `tint`는 장식이 아니라 의미·강조에만 — 남용하면 DESIGN.md의 단일 액센트 색 예산이 무너진다
@@ -219,7 +219,7 @@ container machine create/delete/list/inspect/logs/run/set
 | `.glassEffect(.regular.interactive())` | 탭 가능한 glass | |
 | `.glassEffect(in: .capsule)` | pill 모양 glass | |
 | `.glassEffect(in: .rect(cornerRadius:))` | 둥근 사각 glass | ✓ `GlassPanel` |
-| `GlassEffectContainer(spacing:) { … }` | 인접 glass 묶기 (블렌딩·모핑의 전제) | |
+| `GlassEffectContainer(spacing:) { … }` | 인접 glass 묶기 (블렌딩·모핑의 전제) | ✓ `glassCluster` → `ServiceEditSheet` |
 | `.glassEffectID(_:in:)` (+ `@Namespace`) | 모핑 대상 식별 | |
 | `.glassEffectUnion(id:namespace:)` | 여러 glass를 한 덩어리로 병합 | |
 | `.glassEffectTransition(.matchedGeometry)` | 모핑 트랜지션 (Reduce Motion 분기 필수) | |

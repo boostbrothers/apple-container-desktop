@@ -125,11 +125,14 @@ struct ServiceEditSheet: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    generalGroup
-                    runtimeGroup
-                    portsAndVolumesGroup
-                    environmentGroup
+                // FormGroup 4개는 한 덩어리로 읽히는 인접 glass다 → 컨테이너 필수 (§11.8).
+                glassCluster(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        generalGroup
+                        runtimeGroup
+                        portsAndVolumesGroup
+                        environmentGroup
+                    }
                 }
                 .padding(.trailing, 2)
             }
