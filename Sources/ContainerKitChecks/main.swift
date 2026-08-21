@@ -320,6 +320,19 @@ do {
         imageTag: "img", envPairs: [], globalEnvPairs: [])
     checkEqual(cmdArgs.suffix(4), ["img", "npm", "run", "dev"], "runner: startup command 분해")
 
+    // ─── build 인자 조립 ───
+    checkEqual(
+        ProjectRunner.buildArguments(imageTag: "acd-x", dockerfile: "Dockerfile.dev"),
+        ["build", "-t", "acd-x", "-f", "Dockerfile.dev", "."],
+        "runner: build 기본 인자")
+    checkEqual(
+        ProjectRunner.buildArguments(
+            imageTag: "acd-x", dockerfile: "Dockerfile",
+            buildArgs: [("NODE_VERSION", "20"), (" ", "dropped"), ("URL", "https://x?a=b")]),
+        ["build", "-t", "acd-x", "-f", "Dockerfile",
+         "--build-arg", "NODE_VERSION=20", "--build-arg", "URL=https://x?a=b", "."],
+        "runner: --build-arg 전달 + 빈 키 스킵")
+
     // ─── env 바인딩 필터 ───
     let bindVars = [
         GlobalEnvVar(key: "A", value: "1", source: "manual", secret: false),
@@ -991,7 +1004,77 @@ do {
     checkEqual(uniRound.services.first?.envVars.map(\.value),
                ["한글 값 · with: colon", "line1\nline2"], "왕복: 한글·콜론·개행 env 값")
 
-    // (22) 파일 래퍼 — exportFile → importFile 왕복, 없는 경로는 read 에러
+    // (22) build.args — 맵/리스트 두 형태, 빈 키 스킵, 중복은 나중 값
+    let argsMapYAML = """
+    services:
+      web:
+        build:
+          context: .
+          dockerfile: Dockerfile
+          args:
+            NODE_VERSION: "20"
+            API_URL: https://x.example.com
+            EMPTY:
+    """
+    let mapArgs = try ComposeIO.project(
+        fromComposeYAML: argsMapYAML, name: "a", workspacePath: "/tmp").services[0].buildArgs
+    checkEqual(mapArgs.map(\.key), ["NODE_VERSION", "API_URL", "EMPTY"], "build.args: 맵 형태 키")
+    checkEqual(mapArgs.map(\.value), ["20", "https://x.example.com", ""], "build.args: 맵 형태 값")
+    checkEqual(mapArgs.allSatisfy { !$0.secret }, true, "build.args: 가져온 값은 secret이 아니다")
+
+    let argsListYAML = """
+    services:
+      web:
+        build:
+          dockerfile: Dockerfile
+          args:
+            - NODE_VERSION=20
+            - FOO=a=b=c
+            - BARE_KEY
+            - "=novalue"
+            - "  "
+            - NODE_VERSION=21
+    """
+    let listArgs = try ComposeIO.project(
+        fromComposeYAML: argsListYAML, name: "a", workspacePath: "/tmp").services[0].buildArgs
+    checkEqual(listArgs.map(\.key), ["NODE_VERSION", "FOO", "BARE_KEY"], "build.args: 리스트 형태 키")
+    checkEqual(listArgs.map(\.value), ["21", "a=b=c", ""],
+               "build.args: 첫 = 에서 분리 + 중복은 나중 값")
+
+    // args가 없거나 build가 스칼라면 빈 배열
+    checkEqual(
+        try ComposeIO.project(
+            fromComposeYAML: "services:\n  web:\n    build: ./sub\n",
+            name: "a", workspacePath: "/tmp").services[0].buildArgs.isEmpty,
+        true, "build.args: 스칼라 build는 빈 배열")
+
+    // (23) export — 평문 args만 나가고, 시크릿은 상단 주석으로만 알린다
+    var argProject = ProjectCRUD.newProject(name: "argp", workspacePath: "/tmp/argp")
+    argProject.services = [
+        Service(id: "s1", name: "web", isDefault: true, dockerfile: "Dockerfile",
+                buildArgs: [
+                    BuildArg(key: "NODE_VERSION", value: "20"),
+                    BuildArg(key: "NPM_TOKEN", value: "enc:v1:CT", secret: true),
+                    BuildArg(key: "GH_PAT", value: "enc:v1:CT2", secret: true),
+                ]),
+    ]
+    let argYAML = try ComposeIO.composeYAML(from: argProject)
+    checkEqual(argYAML.contains("NODE_VERSION: '20'"), true, "export: 평문 build arg 포함")
+    checkEqual(argYAML.contains("enc:v1:"), false, "export: 시크릿 값은 나가지 않는다")
+    checkEqual(argYAML.hasPrefix("# note: the following secret build args were redacted"), true,
+               "export: 시크릿 리댁션 주석이 파일 맨 앞")
+    checkEqual(argYAML.contains("#   service 'web': NPM_TOKEN, GH_PAT"), true,
+               "export: 리댁션 주석에 서비스·키 나열")
+    // 주석이 붙어도 다시 읽힌다 (평문 arg만 살아 돌아온다)
+    let argRound = try ComposeIO.project(
+        fromComposeYAML: argYAML, name: "argp", workspacePath: "/tmp/argp")
+    checkEqual(argRound.services[0].buildArgs.map(\.key), ["NODE_VERSION"],
+               "export: 왕복 후 평문 arg만 남는다")
+    // 시크릿이 없으면 주석도 없다
+    checkEqual(ComposeIO.redactionNote(for: [Service(id: "s", name: "n")]), "",
+               "export: 뺄 시크릿이 없으면 주석 없음")
+
+    // (24) 파일 래퍼 — exportFile → importFile 왕복, 없는 경로는 read 에러
     let tmpCompose = FileManager.default.temporaryDirectory
         .appendingPathComponent("acd-compose-check.yml").path
     try ComposeIO.exportFile(project: imported, path: tmpCompose)
@@ -1027,7 +1110,9 @@ do {
     func restore(_ vars: [EnvVarEntry], stored: [EnvVarEntry] = stored) -> Result<Service, Error> {
         var svc = Service(id: "s1", name: "api")
         svc.envVars = vars
-        return Result { try ProjectCRUD.reconcileServiceSecrets(svc, stored: stored, key: svcKey) }
+        var onDisk = Service(id: "s1", name: "api")
+        onDisk.envVars = stored
+        return Result { try ProjectCRUD.reconcileServiceSecrets(svc, stored: onDisk, key: svcKey) }
     }
     func values(_ result: Result<Service, Error>) -> [String] {
         (try? result.get())?.envVars.map(\.value) ?? ["<throw>"]
@@ -1077,6 +1162,33 @@ do {
     // (9) 같은 key라도 프로파일별로 독립 복원
     checkEqual(values(restore([sv("DUAL", secretMask), sv("DUAL", secretMask, profile: "prod")])),
                ["enc:v1:DEF", "enc:v1:PROD"], "secret: 프로파일별 독립 복원")
+
+    // ─ build args도 같은 규칙 (profile 없이 key로만 매칭) ─
+    func ba(_ key: String, _ value: String, secret: Bool = true) -> BuildArg {
+        BuildArg(key: key, value: value, secret: secret)
+    }
+    func reconcileArgs(_ args: [BuildArg], stored: [BuildArg] = [ba("TOKEN", "enc:v1:OLD")])
+        -> Result<Service, Error> {
+        var svc = Service(id: "s1", name: "api")
+        svc.buildArgs = args
+        var onDisk = Service(id: "s1", name: "api")
+        onDisk.buildArgs = stored
+        return Result { try ProjectCRUD.reconcileServiceSecrets(svc, stored: onDisk, key: svcKey) }
+    }
+    func argValues(_ result: Result<Service, Error>) -> [String] {
+        (try? result.get())?.buildArgs.map(\.value) ?? ["<throw>"]
+    }
+    checkEqual(argValues(reconcileArgs([ba("TOKEN", secretMask)])), ["enc:v1:OLD"],
+               "buildArg: 마스크는 기존 암호문으로 복원")
+    checkEqual(argValues(reconcileArgs([ba("RENAMED", secretMask)])), ["<throw>"],
+               "buildArg: 짝 없는 마스크는 저장 거부")
+    let freshArg = reconcileArgs([ba("TOKEN", "ghp_plain")])
+    checkEqual(argValues(freshArg).first.map(EnvCrypto.isEncrypted) ?? false, true,
+               "buildArg: 새 평문 값은 암호화")
+    checkEqual((try? EnvCrypto.decrypt(argValues(freshArg)[0], key: svcKey)) ?? "<throw>", "ghp_plain",
+               "buildArg: 암호화된 새 값이 복호화됨")
+    checkEqual(argValues(reconcileArgs([ba("NODE_VERSION", "20", secret: false)])), ["20"],
+               "buildArg: 비밀 아닌 값은 평문 유지")
 } catch {
     failures += 1
     print("FAIL 서비스 시크릿 블록 예외: \(error)")

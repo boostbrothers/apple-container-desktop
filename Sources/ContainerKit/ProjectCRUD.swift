@@ -168,28 +168,55 @@ public enum ProjectCRUD {
     ///    `isEncrypted` 조건부 복호화라 **에러 없이 그냥 동작해** 유출이 조용히 지나간다.
     ///    `ensureEncrypted`로 막는다 (이미 `enc:v1:`이면 그대로 통과 — 재암호화하지 않는다).
     ///
-    /// - Parameter stored: 디스크에 저장된 **같은 서비스**의 envVars (신규 서비스면 빈 배열).
+    /// envVars와 buildArgs 양쪽에 같은 규칙을 적용한다.
+    ///
+    /// - Parameter stored: 디스크에 저장된 **같은 서비스** (신규 서비스면 nil).
     public static func reconcileServiceSecrets(
-        _ service: Service, stored: [EnvVarEntry], key: SymmetricKey
+        _ service: Service, stored: Service?, key: SymmetricKey
     ) throws -> Service {
-        guard service.envVars.contains(where: \.secret) else { return service }
         var result = service
+
         for (index, entry) in result.envVars.enumerated() where entry.secret {
-            guard entry.value == secretMask else {
-                result.envVars[index].value = try EnvCrypto.ensureEncrypted(entry.value, key: key)
-                continue
-            }
-            // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
-            // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
-            guard let previous = stored.first(where: {
-                $0.secret && $0.profile == entry.profile
-                    && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
-            }) else {
-                throw ProjectCRUDError.secretNeedsReentry(entry.key)
-            }
-            result.envVars[index].value = previous.value
+            result.envVars[index].value = try reconciledSecret(
+                entry.value, name: entry.key, cryptoKey: key,
+                // 들어온 key는 이미 trim된 값 — 디스크 쪽도 같이 trim해 비교한다
+                // (구버전 파일에 공백이 섞인 key가 있으면 복원 짝을 놓친다).
+                // 같은 key가 프로파일별로 따로 있으므로 profile까지 일치해야 한다.
+                previous: {
+                    stored?.envVars.first {
+                        $0.secret && $0.profile == entry.profile
+                            && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == entry.key
+                    }?.value
+                })
         }
+
+        // build arg에는 profile 개념이 없다 — key만으로 매칭한다.
+        for (index, arg) in result.buildArgs.enumerated() where arg.secret {
+            result.buildArgs[index].value = try reconciledSecret(
+                arg.value, name: arg.key, cryptoKey: key,
+                previous: {
+                    stored?.buildArgs.first {
+                        $0.secret
+                            && $0.key.trimmingCharacters(in: .whitespacesAndNewlines) == arg.key
+                    }?.value
+                })
+        }
+
         return result
+    }
+
+    /// 시크릿 값 하나의 처리: 마스크면 디스크 값 복원(짝이 없으면 저장 거부),
+    /// 아니면 `ensureEncrypted`(이미 암호문이면 그대로 — 이중 암호화하지 않는다).
+    private static func reconciledSecret(
+        _ value: String, name: String, cryptoKey: SymmetricKey, previous: () -> String?
+    ) throws -> String {
+        guard value == secretMask else {
+            return try EnvCrypto.ensureEncrypted(value, key: cryptoKey)
+        }
+        guard let restored = previous() else {
+            throw ProjectCRUDError.secretNeedsReentry(name)
+        }
+        return restored
     }
 
     public static func updateProject(_ project: Project) throws {
@@ -226,7 +253,7 @@ public enum ProjectCRUD {
             }
             // 신규 서비스라 복원할 디스크 값이 없다 — 마스크가 섞여 오면 저장을 거부한다.
             project.services.append(
-                try reconcileServiceSecrets(service, stored: [], key: key))
+                try reconcileServiceSecrets(service, stored: nil, key: key))
         }
     }
 
@@ -239,7 +266,7 @@ public enum ProjectCRUD {
                 throw ProjectCRUDError.serviceNotFound
             }
             project.services[idx] = try reconcileServiceSecrets(
-                service, stored: project.services[idx].envVars, key: key)
+                service, stored: project.services[idx], key: key)
         }
     }
 

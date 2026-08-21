@@ -273,6 +273,7 @@ public actor ProjectOrchestrator {
                 buildingMessage: "[\(service.name)] Building image...",
                 failureMessage: "Build failed for service: \(service.name)",
                 emitDoneOnFailure: false,
+                buildArgs: resolveBuildArgs(service.buildArgs, label: service.name, emit: emit),
                 emit: emit)
         }
 
@@ -318,15 +319,38 @@ public actor ProjectOrchestrator {
         }
     }
 
+    /// 시크릿 build arg를 복호화한다. 실패는 **경고 후 그 인자만 스킵** —
+    /// 서비스 env_vars와 같은 정책이다(빌드 전체를 세우지 않는다).
+    /// 빈 키 스킵은 `ProjectRunner.buildArguments`가 처리한다.
+    private func resolveBuildArgs(
+        _ args: [BuildArg], label: String, emit: @escaping @Sendable (String) -> Void
+    ) -> [(key: String, value: String)] {
+        var out: [(key: String, value: String)] = []
+        for arg in args {
+            guard arg.secret, EnvCrypto.isEncrypted(arg.value) else {
+                out.append((arg.key, arg.value))
+                continue
+            }
+            do {
+                out.append((arg.key, try EnvCrypto.decrypt(arg.value)))
+            } catch {
+                emit("[\(label)] Warning: failed to decrypt build arg '\(arg.key)' (\(error)); skipping.")
+            }
+        }
+        return out
+    }
+
     private func buildImage(
         tag: String, dockerfile: String, workspace: String,
         buildingMessage: String, failureMessage: String, emitDoneOnFailure: Bool,
+        buildArgs: [(key: String, value: String)] = [],
         emit: @escaping @Sendable (String) -> Void
     ) async throws -> String {
         emit(buildingMessage)
         let status = try await CLIProcess.runStreaming(
             executable: ContainerCLI.binaryPath,
-            arguments: ["build", "-t", tag, "-f", dockerfile, "."],
+            arguments: ProjectRunner.buildArguments(
+                imageTag: tag, dockerfile: dockerfile, buildArgs: buildArgs),
             currentDirectory: workspace, onLine: emit)
         guard status == 0 else {
             if emitDoneOnFailure { emit("[done]") }
