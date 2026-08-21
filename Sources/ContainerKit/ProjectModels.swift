@@ -80,6 +80,15 @@ public struct BuildArg: Codable, Hashable, Sendable {
         value = try c.decode(String.self, forKey: .value)
         secret = try c.decodeIfPresent(Bool.self, forKey: .secret) ?? false
     }
+
+    /// Dockerfile `ARG` 이름 규칙 = 셸 식별자(`[A-Za-z_][A-Za-z0-9_]*`).
+    /// 어긋난 이름은 `container build`가 무시하거나 거부하므로 UI가 저장 전에 막는다.
+    public static func isValidKey(_ key: String) -> Bool {
+        guard let first = key.first, first.isASCII, first.isLetter || first == "_" else {
+            return false
+        }
+        return key.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+    }
 }
 
 public struct ProjectEnvBinding: Codable, Hashable, Sendable {

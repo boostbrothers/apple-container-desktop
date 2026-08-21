@@ -277,6 +277,26 @@ do {
     checkEqual(projText.contains("project_networks"), true, "project: 정식 키로 인코딩")
     checkEqual(projText.contains("compose_networks"), false, "project: alias는 인코딩 안 함")
 
+    // build_args 왕복 — 모르는 키는 저장 시 사라지므로, 실제 파일에 있는 이 키가
+    // 디코딩·재인코딩을 그대로 통과하는지 고정한다 (이 앱이 데이터를 지우지 않는 근거).
+    let argsJSON = #"""
+    {"id":"s9","name":"acct","build_args":[{"key":"NPM_TOKEN","value":"ghp_x","secret":false},{"key":"T","value":"enc:v1:CT","secret":true}]}
+    """#
+    let argSvc = try JSONDecoder().decode(Service.self, from: Data(argsJSON.utf8))
+    checkEqual(argSvc.buildArgs.map(\.key), ["NPM_TOKEN", "T"], "project: build_args 디코딩")
+    checkEqual(argSvc.buildArgs.map(\.secret), [false, true], "project: build_args secret 플래그")
+    let argRe = try JSONDecoder().decode(
+        Service.self, from: try JSONEncoder().encode(argSvc))
+    checkEqual(argRe.buildArgs, argSvc.buildArgs, "project: build_args 인코딩 왕복 보존")
+    checkEqual(
+        String(decoding: try JSONEncoder().encode(argSvc), as: UTF8.self).contains("build_args"),
+        true, "project: build_args snake_case 키로 인코딩")
+    // 필드가 없는 구버전 파일은 빈 배열
+    checkEqual(
+        try JSONDecoder().decode(
+            Service.self, from: Data(#"{"id":"s","name":"n"}"#.utf8)).buildArgs.isEmpty,
+        true, "project: build_args 없으면 빈 배열")
+
     // ─── 위상 정렬 ───
     let sorted = try ProjectRunner.sortServicesByDependency(proj.services)
     checkEqual(sorted.map(\.name), ["db", "api"], "runner: depends_on 정렬 (db 먼저)")
@@ -1189,6 +1209,12 @@ do {
                "buildArg: 암호화된 새 값이 복호화됨")
     checkEqual(argValues(reconcileArgs([ba("NODE_VERSION", "20", secret: false)])), ["20"],
                "buildArg: 비밀 아닌 값은 평문 유지")
+
+    // ─ ARG 이름 규칙 (UI가 저장을 막는 기준) ─
+    checkEqual(["NPM_TOKEN", "_x", "A1", "a"].allSatisfy(BuildArg.isValidKey), true,
+               "buildArg: 유효한 ARG 이름")
+    checkEqual(["", "1ABC", "A-B", "A B", "A.B", "키", "A$"].contains(where: BuildArg.isValidKey), false,
+               "buildArg: 잘못된 ARG 이름 거부")
 } catch {
     failures += 1
     print("FAIL 서비스 시크릿 블록 예외: \(error)")

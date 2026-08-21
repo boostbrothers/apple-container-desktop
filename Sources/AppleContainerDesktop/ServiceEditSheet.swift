@@ -45,6 +45,9 @@ struct ServiceEditSheet: View {
     @State private var dockerfile: String
     @State private var dependsOn: Set<String>
 
+    // Build Arguments (Dockerfile 빌드일 때만 의미가 있다)
+    @State private var buildArgs: [Draft<BuildArg>]
+
     // Runtime
     @State private var workingDir: String
     @State private var startupCommand: String
@@ -100,6 +103,11 @@ struct ServiceEditSheet: View {
             if entry.secret { entry.value = secretMask }
             return Draft(item: entry)
         })
+        _buildArgs = State(initialValue: (service?.buildArgs ?? []).map { arg in
+            var arg = arg
+            if arg.secret { arg.value = secretMask }
+            return Draft(item: arg)
+        })
     }
 
     private var isNew: Bool { service == nil }
@@ -129,6 +137,7 @@ struct ServiceEditSheet: View {
                 glassCluster(spacing: 16) {
                     VStack(alignment: .leading, spacing: 16) {
                         generalGroup
+                        if !usesImage { buildArgumentsGroup }
                         runtimeGroup
                         portsAndVolumesGroup
                         environmentGroup
@@ -153,7 +162,10 @@ struct ServiceEditSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add" : "Save") { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(trimmedName.isEmpty || busy)
+                    .disabled(trimmedName.isEmpty || busy || hasInvalidBuildArgKey)
+                    .help(hasInvalidBuildArgKey
+                          ? "Fix the highlighted build argument names first."
+                          : "")
             }
         }
         .padding(20)
@@ -228,6 +240,75 @@ struct ServiceEditSheet: View {
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    // MARK: - Build Arguments
+
+    /// 비어 있지 않은데 규칙에 어긋나는 키가 하나라도 있는지 (저장 차단 조건).
+    private var hasInvalidBuildArgKey: Bool {
+        buildArgs.contains {
+            let key = $0.item.key.trimmingCharacters(in: .whitespaces)
+            return !key.isEmpty && !BuildArg.isValidKey(key)
+        }
+    }
+
+    @ViewBuilder
+    private var buildArgumentsGroup: some View {
+        FormGroup("Build Arguments") {
+            HStack {
+                Text("Passed as --build-arg").font(.higCallout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Add Argument") {
+                    buildArgs.append(Draft(item: BuildArg(key: "", value: "")))
+                }
+                .disabled(busy)
+            }
+            if buildArgs.isEmpty {
+                Text("No build arguments.").font(.higFootnote).foregroundStyle(.secondary)
+            }
+            ForEach($buildArgs) { $arg in
+                let key = arg.item.key.trimmingCharacters(in: .whitespaces)
+                let invalid = !key.isEmpty && !BuildArg.isValidKey(key)
+                HStack(spacing: 6) {
+                    TextField("KEY", text: $arg.item.key)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.higBody)
+                        .monospaced()
+                        .disabled(busy)
+                        // 색만으로 알리지 않는다 (§19.1) — 툴팁·VoiceOver 값도 함께 준다.
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(invalid ? Color.red : .clear, lineWidth: 2))
+                        .help(invalid
+                              ? "Use letters, digits and _ only, and don't start with a digit."
+                              : "Name of the Dockerfile ARG")
+                        .accessibilityValue(invalid ? "Invalid build argument name" : "")
+
+                    Group {
+                        if arg.item.secret {
+                            SecureField("value", text: $arg.item.value)
+                        } else {
+                            TextField("value", text: $arg.item.value)
+                        }
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .font(.higBody)
+                    .monospaced()
+                    .disabled(busy)
+
+                    Toggle("Secret", isOn: secretBinding($arg))
+                        .toggleStyle(.checkbox)
+                        .font(.higBody)
+                        .fixedSize()
+                        .disabled(busy)
+
+                    removeButton("build argument") { buildArgs.removeAll { $0.id == arg.id } }
+                }
+            }
+            Text("Secret values are encrypted in the project file and left out of compose exports.")
+                .font(.higFootnote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -522,7 +603,9 @@ struct ServiceEditSheet: View {
     }
 
     /// secret을 끄면 마스킹 문자열이 평문 값으로 저장될 수 있다 — 그 경우 값을 비운다.
-    private func secretBinding(_ row: Binding<Draft<EnvVarEntry>>) -> Binding<Bool> {
+    private func secretBinding<Item: MaskableSecret>(
+        _ row: Binding<Draft<Item>>
+    ) -> Binding<Bool> {
         Binding(
             get: { row.wrappedValue.item.secret },
             set: { on in
@@ -579,7 +662,18 @@ struct ServiceEditSheet: View {
             restart: restart == "no" ? nil : restart,
             dependsOn: dependsOn.sorted(),
             cpus: nilIfEmpty(cpus),
-            memory: nilIfEmpty(memory))
+            memory: nilIfEmpty(memory),
+            // 이미지를 쓰는 서비스는 빌드를 하지 않으므로 build arg를 남기지 않는다.
+            buildArgs: usesImage ? [] : cleanedBuildArgs)
+    }
+
+    /// 키가 빈 행은 버린다 (`--build-arg =v`는 CLI가 거부한다). 값은 그대로 —
+    /// 앞뒤 공백이 의미 있는 경우가 있고, 시크릿은 마스크 상태로 나가 CRUD가 복원한다.
+    private var cleanedBuildArgs: [BuildArg] {
+        buildArgs.map(\.item)
+            .map { BuildArg(key: $0.key.trimmingCharacters(in: .whitespaces),
+                            value: $0.value, secret: $0.secret) }
+            .filter { !$0.key.isEmpty }
     }
 
     private func nilIfEmpty(_ value: String) -> String? {
@@ -611,6 +705,16 @@ struct ServiceEditSheet: View {
         }
     }
 }
+
+/// `secret` 토글이 달린 행의 공통 모양 — 마스킹 해제 로직([secretBinding])을
+/// EnvVarEntry와 BuildArg가 한 벌로 공유하기 위한 것.
+protocol MaskableSecret {
+    var value: String { get set }
+    var secret: Bool { get set }
+}
+
+extension EnvVarEntry: MaskableSecret {}
+extension BuildArg: MaskableSecret {}
 
 // ─── 폼 프리미티브 (이 시트 전용) ───
 
