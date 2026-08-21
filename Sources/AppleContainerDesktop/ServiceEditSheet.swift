@@ -246,8 +246,10 @@ struct ServiceEditSheet: View {
     // MARK: - Build Arguments
 
     /// 비어 있지 않은데 규칙에 어긋나는 키가 하나라도 있는지 (저장 차단 조건).
+    /// Image 모드에서는 섹션이 숨겨져 빨간 테두리를 볼 수 없으므로 차단하지 않는다 —
+    /// 안 그러면 "왜 저장이 안 되는지 알 수 없는" 상태가 된다.
     private var hasInvalidBuildArgKey: Bool {
-        buildArgs.contains {
+        !usesImage && buildArgs.contains {
             let key = $0.item.key.trimmingCharacters(in: .whitespaces)
             return !key.isEmpty && !BuildArg.isValidKey(key)
         }
@@ -663,8 +665,10 @@ struct ServiceEditSheet: View {
             dependsOn: dependsOn.sorted(),
             cpus: nilIfEmpty(cpus),
             memory: nilIfEmpty(memory),
-            // 이미지를 쓰는 서비스는 빌드를 하지 않으므로 build arg를 남기지 않는다.
-            buildArgs: usesImage ? [] : cleanedBuildArgs)
+            // Image 모드에서도 **지우지 않는다.** 섹션이 숨겨져 있어 사용자는 무엇을
+            // 잃는지 볼 수 없고, 시크릿 build arg는 다시 입력해야 복구된다.
+            // 오케스트레이터는 image 경로에서 build를 돌리지 않으니 남겨둬도 무해하다.
+            buildArgs: cleanedBuildArgs)
     }
 
     /// 키가 빈 행은 버린다 (`--build-arg =v`는 CLI가 거부한다). 값은 그대로 —
